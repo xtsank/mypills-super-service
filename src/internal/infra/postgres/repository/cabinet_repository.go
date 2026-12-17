@@ -7,20 +7,20 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgconn"
-	"github.com/jmoiron/sqlx"
 	"github.com/samber/do/v2"
 	"github.com/xtsank/mypills-super-service/src/internal/domain/cabinet"
 	apperrors "github.com/xtsank/mypills-super-service/src/internal/errors"
+	pgDB "github.com/xtsank/mypills-super-service/src/internal/infra/postgres/db"
 	"github.com/xtsank/mypills-super-service/src/internal/infra/postgres/entity"
 	"github.com/xtsank/mypills-super-service/src/internal/infra/postgres/queries"
 )
 
 type PostgresCabinetRepository struct {
-	db *sqlx.DB
+	db *pgDB.ObservedDB
 }
 
 func NewPostgresCabinetRepository(i do.Injector) (cabinet.ICabinetRepository, error) {
-	return &PostgresCabinetRepository{db: do.MustInvoke[*sqlx.DB](i)}, nil
+	return &PostgresCabinetRepository{db: do.MustInvoke[*pgDB.ObservedDB](i)}, nil
 }
 
 func (r *PostgresCabinetRepository) List(ctx context.Context, userID uuid.UUID, id *uuid.UUID, limit, offset int) (cabinet.Page, error) {

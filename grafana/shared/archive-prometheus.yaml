@@ -1,0 +1,4 @@
+# Historical TSDB snapshots only; no application or host scraping.
+global:
+  scrape_interval: 2s
+scrape_configs: []

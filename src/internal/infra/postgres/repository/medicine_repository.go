@@ -7,20 +7,20 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/google/uuid"
-	"github.com/jmoiron/sqlx"
 	"github.com/samber/do/v2"
 	"github.com/xtsank/mypills-super-service/src/internal/domain/medicine"
 	appErrors "github.com/xtsank/mypills-super-service/src/internal/errors"
+	pgDB "github.com/xtsank/mypills-super-service/src/internal/infra/postgres/db"
 	"github.com/xtsank/mypills-super-service/src/internal/infra/postgres/entity"
 	"github.com/xtsank/mypills-super-service/src/internal/infra/postgres/queries"
 )
 
 type PostgresMedicineRepository struct {
-	db *sqlx.DB
+	db *pgDB.ObservedDB
 }
 
 func NewPostgresMedicineRepository(i do.Injector) (medicine.IMedicineRepository, error) {
-	db := do.MustInvoke[*sqlx.DB](i)
+	db := do.MustInvoke[*pgDB.ObservedDB](i)
 
 	return &PostgresMedicineRepository{db: db}, nil
 }
@@ -137,46 +137,7 @@ func (r *PostgresMedicineRepository) FindByIllness(ctx context.Context, illnessI
 	if err != nil {
 		return nil, err
 	}
-	if len(ents) == 0 {
-		return []*medicine.Medicine{}, nil
-	}
-
-	meds := make([]*medicine.Medicine, len(ents))
-
-	for i, ent := range ents {
-		substances, err := r.getSubstances(ctx, ent.ID)
-		if err != nil {
-			return nil, err
-		}
-
-		dosages, err := r.getDosages(ctx, ent.ID)
-		if err != nil {
-			return nil, err
-		}
-
-		contra, err := r.getContraindications(ctx, ent.ID)
-		if err != nil {
-			return nil, err
-		}
-
-		recom, err := r.getRecommendations(ctx, ent.ID)
-		if err != nil {
-			return nil, err
-		}
-
-		m, err := medicine.NewMedicine(
-			ent.ID, ent.Name, ent.ExpireTime, ent.IsPrescription,
-			ent.MethodOfApplication, ent.EffectOnPregnant, ent.EffectOnDriver,
-			ent.FormId, ent.UnitId,
-			substances, dosages, contra, recom,
-		)
-		if err != nil {
-			return nil, err
-		}
-		meds[i] = m
-	}
-
-	return meds, nil
+	return r.hydrateMedicines(ctx, ents)
 }
 
 func (r *PostgresMedicineRepository) FindByID(ctx context.Context, id uuid.UUID) (*medicine.Medicine, error) {
@@ -227,7 +188,7 @@ func (r *PostgresMedicineRepository) ListDosageRules(ctx context.Context) ([]ent
 	return ents, nil
 }
 
-func (r *PostgresMedicineRepository) insertBase(ctx context.Context, tx *sqlx.Tx, med *medicine.Medicine) error {
+func (r *PostgresMedicineRepository) insertBase(ctx context.Context, tx *pgDB.ObservedTx, med *medicine.Medicine) error {
 	ent := entity.MedicineEntity{
 		ID:                  med.ID,
 		Name:                med.Name,
@@ -249,7 +210,7 @@ func (r *PostgresMedicineRepository) insertBase(ctx context.Context, tx *sqlx.Tx
 	return nil
 }
 
-func (r *PostgresMedicineRepository) insertSubstances(ctx context.Context, tx *sqlx.Tx, medID uuid.UUID, substances []medicine.ActiveSubstance) error {
+func (r *PostgresMedicineRepository) insertSubstances(ctx context.Context, tx *pgDB.ObservedTx, medID uuid.UUID, substances []medicine.ActiveSubstance) error {
 	if len(substances) == 0 {
 		return nil
 	}
@@ -272,7 +233,7 @@ func (r *PostgresMedicineRepository) insertSubstances(ctx context.Context, tx *s
 	return nil
 }
 
-func (r *PostgresMedicineRepository) insertRecommendations(ctx context.Context, tx *sqlx.Tx, medID uuid.UUID, recommendations []uuid.UUID) error {
+func (r *PostgresMedicineRepository) insertRecommendations(ctx context.Context, tx *pgDB.ObservedTx, medID uuid.UUID, recommendations []uuid.UUID) error {
 	if len(recommendations) == 0 {
 		return nil
 	}
@@ -293,7 +254,7 @@ func (r *PostgresMedicineRepository) insertRecommendations(ctx context.Context, 
 	return nil
 }
 
-func (r *PostgresMedicineRepository) insertContraindications(ctx context.Context, tx *sqlx.Tx, medID uuid.UUID, contraindications []uuid.UUID) error {
+func (r *PostgresMedicineRepository) insertContraindications(ctx context.Context, tx *pgDB.ObservedTx, medID uuid.UUID, contraindications []uuid.UUID) error {
 	if len(contraindications) == 0 {
 		return nil
 	}
@@ -314,7 +275,7 @@ func (r *PostgresMedicineRepository) insertContraindications(ctx context.Context
 	return nil
 }
 
-func (r *PostgresMedicineRepository) insertDosages(ctx context.Context, tx *sqlx.Tx, medID uuid.UUID, dosages []medicine.DosageRule) error {
+func (r *PostgresMedicineRepository) insertDosages(ctx context.Context, tx *pgDB.ObservedTx, medID uuid.UUID, dosages []medicine.DosageRule) error {
 	if len(dosages) == 0 {
 		return nil
 	}
@@ -374,7 +335,7 @@ func (r *PostgresMedicineRepository) Create(ctx context.Context, med *medicine.M
 	return nil
 }
 
-func (r *PostgresMedicineRepository) deleteSubstances(ctx context.Context, tx *sqlx.Tx, medID uuid.UUID) error {
+func (r *PostgresMedicineRepository) deleteSubstances(ctx context.Context, tx *pgDB.ObservedTx, medID uuid.UUID) error {
 	query := queries.Medicine.DeleteSubstances
 	_, err := tx.ExecContext(ctx, query, medID)
 	if err != nil {
@@ -383,7 +344,7 @@ func (r *PostgresMedicineRepository) deleteSubstances(ctx context.Context, tx *s
 	return nil
 }
 
-func (r *PostgresMedicineRepository) deleteDosages(ctx context.Context, tx *sqlx.Tx, medID uuid.UUID) error {
+func (r *PostgresMedicineRepository) deleteDosages(ctx context.Context, tx *pgDB.ObservedTx, medID uuid.UUID) error {
 	query := queries.Medicine.DeleteDosages
 	_, err := tx.ExecContext(ctx, query, medID)
 	if err != nil {
@@ -392,7 +353,7 @@ func (r *PostgresMedicineRepository) deleteDosages(ctx context.Context, tx *sqlx
 	return nil
 }
 
-func (r *PostgresMedicineRepository) deleteRecommendations(ctx context.Context, tx *sqlx.Tx, medID uuid.UUID) error {
+func (r *PostgresMedicineRepository) deleteRecommendations(ctx context.Context, tx *pgDB.ObservedTx, medID uuid.UUID) error {
 	query := queries.Medicine.DeleteRecommendations
 	_, err := tx.ExecContext(ctx, query, medID)
 	if err != nil {
@@ -401,7 +362,7 @@ func (r *PostgresMedicineRepository) deleteRecommendations(ctx context.Context, 
 	return nil
 }
 
-func (r *PostgresMedicineRepository) deleteContraindications(ctx context.Context, tx *sqlx.Tx, medID uuid.UUID) error {
+func (r *PostgresMedicineRepository) deleteContraindications(ctx context.Context, tx *pgDB.ObservedTx, medID uuid.UUID) error {
 	query := queries.Medicine.DeleteContraindications
 	_, err := tx.ExecContext(ctx, query, medID)
 	if err != nil {
@@ -410,7 +371,7 @@ func (r *PostgresMedicineRepository) deleteContraindications(ctx context.Context
 	return nil
 }
 
-func (r *PostgresMedicineRepository) updateBase(ctx context.Context, tx *sqlx.Tx, med *medicine.Medicine) error {
+func (r *PostgresMedicineRepository) updateBase(ctx context.Context, tx *pgDB.ObservedTx, med *medicine.Medicine) error {
 	ent := entity.MedicineEntity{
 		ID:                  med.ID,
 		Name:                med.Name,
@@ -477,7 +438,7 @@ func (r *PostgresMedicineRepository) Update(ctx context.Context, med *medicine.M
 	return nil
 }
 
-func (r *PostgresMedicineRepository) deleteBase(ctx context.Context, tx *sqlx.Tx, id uuid.UUID) error {
+func (r *PostgresMedicineRepository) deleteBase(ctx context.Context, tx *pgDB.ObservedTx, id uuid.UUID) error {
 	query := queries.Medicine.DeleteMedicine
 	_, err := tx.ExecContext(ctx, query, id)
 	if err != nil {

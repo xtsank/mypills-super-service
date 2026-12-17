@@ -6,20 +6,20 @@ import (
 	"errors"
 
 	"github.com/google/uuid"
-	"github.com/jmoiron/sqlx"
 	"github.com/samber/do/v2"
 	"github.com/xtsank/mypills-super-service/src/internal/domain/restock"
 	apperrors "github.com/xtsank/mypills-super-service/src/internal/errors"
+	pgDB "github.com/xtsank/mypills-super-service/src/internal/infra/postgres/db"
 	"github.com/xtsank/mypills-super-service/src/internal/infra/postgres/entity"
 	"github.com/xtsank/mypills-super-service/src/internal/infra/postgres/queries"
 )
 
 type PostgresRestockRepository struct {
-	db *sqlx.DB
+	db *pgDB.ObservedDB
 }
 
 func NewPostgresRestockRepository(i do.Injector) (restock.IRestockRepository, error) {
-	return &PostgresRestockRepository{db: do.MustInvoke[*sqlx.DB](i)}, nil
+	return &PostgresRestockRepository{db: do.MustInvoke[*pgDB.ObservedDB](i)}, nil
 }
 
 func mapRestockEntity(e entity.RestockEntity) restock.Item {

@@ -7,20 +7,20 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/jmoiron/sqlx"
 	"github.com/samber/do/v2"
 	"github.com/xtsank/mypills-super-service/src/internal/domain/cabinet_item"
 	appErrors "github.com/xtsank/mypills-super-service/src/internal/errors"
+	pgDB "github.com/xtsank/mypills-super-service/src/internal/infra/postgres/db"
 	"github.com/xtsank/mypills-super-service/src/internal/infra/postgres/entity"
 	"github.com/xtsank/mypills-super-service/src/internal/infra/postgres/queries"
 )
 
 type PostgresLegacyCabinetItemRepository struct {
-	db *sqlx.DB
+	db *pgDB.ObservedDB
 }
 
 func NewPostgresLegacyCabinetItemRepository(i do.Injector) (cabinet_item.ICabinetItemRepository, error) {
-	db := do.MustInvoke[*sqlx.DB](i)
+	db := do.MustInvoke[*pgDB.ObservedDB](i)
 	return &PostgresLegacyCabinetItemRepository{db: db}, nil
 }
 

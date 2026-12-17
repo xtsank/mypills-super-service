@@ -36,6 +36,7 @@ func (app *App) provideMiddleware() {
 	do.Provide(app.i, config.NewConfig)
 
 	do.Provide(app.i, pgDB.NewPostgresDB)
+	do.Provide(app.i, pgDB.NewObservedDB)
 }
 
 func (app *App) provideRepo() {
@@ -227,6 +228,7 @@ func (app *App) initAll() {
 	db := do.MustInvoke[*sqlx.DB](app.i)
 	registry := prometheus.NewRegistry()
 	registry.MustRegister(collectors.NewDBStatsCollector(db.DB, "application"))
+	registry.MustRegister(do.MustInvoke[*pgDB.ObservedDB](app.i))
 	app.router.GET("/metrics", gin.WrapH(promhttp.HandlerFor(registry, promhttp.HandlerOpts{})))
 	app.router.Use(middleware.HTTPMetrics(registry))
 

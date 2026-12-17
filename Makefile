@@ -52,6 +52,15 @@ bench-lab3:
 bench-lab3-report:
 	@sh scripts/bench-lab3-report.sh "$(RUN_ID)"
 
+MONITORING_PORT ?= 3000
+
+.PHONY: monitoring-up monitoring-down
+monitoring-up:
+	@python3 scripts/monitoring.py up --port "$(MONITORING_PORT)" --lab3-project "$(LAB3_PROJECT)" --lab4-project "$(LAB4_PROJECT)" --lab5-project "$(LAB5_PROJECT)"
+
+monitoring-down:
+	@python3 scripts/monitoring.py down
+
 .PHONY: check-web4
 check-web4:
 	@python3 scripts/check_web4.py --base "$(WEB4_BASE_URL)"
@@ -59,6 +68,14 @@ check-web4:
 .PHONY: check-web5
 check-web5:
 	@python3 scripts/check_web5.py --base "$(WEB5_BASE_URL)" --project "$(WEB5_PROJECT)"
+
+.PHONY: web5-history
+web5-history:
+	@python3 scripts/web5-history.py
+
+.PHONY: load-web5
+load-web5:
+	@WEB5_PROJECT="$(WEB5_PROJECT)" WARMUP_SECONDS="$(WARMUP_SECONDS)" MEASURE_SECONDS="$(MEASURE_SECONDS)" sh scripts/load-web5.sh
 
 test-classic: install-allure test-clean
 	@mkdir -p "$(ALLURE_RESULTS_DIR)"
@@ -185,3 +202,25 @@ make_admin:
 
 psql-users:
 	sudo docker compose exec -T db psql -U $(DB_USER) -d $(DB_NAME) -c "select id, login, email from users limit 20;"
+
+# Isolated performance stand; values are passed as environment, never interpolated into shell code.
+REPEAT ?= 1
+.PHONY: lab4-check lab4-build lab4-run lab4-analyze lab4-report lab4-clean lab4-test
+lab4-run: export LAB4_PROFILE = $(PROFILE)
+lab4-run: export LAB4_REPEAT = $(REPEAT)
+lab4-run lab4-analyze lab4-clean: export LAB4_RUN = $(RUN)
+lab4-check:
+	@python3 scripts/lab4-run.py check
+lab4-build:
+	@python3 scripts/lab4-run.py build
+lab4-run:
+	@python3 scripts/lab4-run.py run
+lab4-analyze:
+	@python3 scripts/lab4-run.py analyze --run "$$LAB4_RUN"
+lab4-report:
+	@python3 scripts/lab4-run.py report
+lab4-clean:
+	@python3 scripts/lab4-run.py clean --run "$$LAB4_RUN"
+lab4-test:
+	@python3 -m unittest discover -s scripts/lab4lib/tests -v
+	@node --test lab4/tests/*.test.js

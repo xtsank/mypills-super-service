@@ -6,6 +6,9 @@ logs/
 *.log
 
 bin/
+/build/
+/backup/
+/nginx/auth/
 *.exe
 *.exe~
 *.dll
@@ -37,3 +40,11 @@ dist/
 !.env.example
 
 benchmark-results/
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+*.pprof

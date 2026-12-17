@@ -14,6 +14,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"github.com/xtsank/mypills-super-service/src/internal/domain/cabinet"
 	"github.com/xtsank/mypills-super-service/src/internal/domain/restock"
+	pgdb "github.com/xtsank/mypills-super-service/src/internal/infra/postgres/db"
 	pgrepo "github.com/xtsank/mypills-super-service/src/internal/infra/postgres/repository"
 	"github.com/xtsank/mypills-super-service/src/internal/service"
 )
@@ -50,6 +51,7 @@ func integrationCabinetService(t *testing.T, db *sqlx.DB) (service.ICabinetServi
 	t.Helper()
 	injector := do.New()
 	do.ProvideValue(injector, db)
+	do.Provide(injector, pgdb.NewObservedDB)
 	do.Provide(injector, pgrepo.NewPostgresCabinetRepository)
 	repo := do.MustInvoke[cabinet.ICabinetRepository](injector)
 	svc, err := service.NewCabinetService(injector)
@@ -61,6 +63,7 @@ func integrationRestockService(t *testing.T, db *sqlx.DB) (service.IRestockServi
 	t.Helper()
 	injector := do.New()
 	do.ProvideValue(injector, db)
+	do.Provide(injector, pgdb.NewObservedDB)
 	do.Provide(injector, pgrepo.NewPostgresMedicineRepository)
 	do.Provide(injector, pgrepo.NewPostgresRestockRepository)
 	repo := do.MustInvoke[restock.IRestockRepository](injector)

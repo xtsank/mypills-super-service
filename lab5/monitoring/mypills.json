@@ -2,7 +2,7 @@
   "uid": "mypills-lab5",
   "title": "MyPills · WebLab 5",
   "schemaVersion": 40,
-  "version": 3,
+  "version": 5,
   "tags": [
     "mypills",
     "weblab5"
@@ -19,7 +19,7 @@
       "type": "stat",
       "datasource": {
         "type": "prometheus",
-        "uid": "lab5-prometheus"
+        "uid": "${lab5_source}"
       },
       "gridPos": {
         "h": 8,
@@ -94,7 +94,7 @@
       "type": "timeseries",
       "datasource": {
         "type": "prometheus",
-        "uid": "lab5-prometheus"
+        "uid": "${lab5_source}"
       },
       "gridPos": {
         "h": 8,
@@ -146,7 +146,7 @@
       "type": "timeseries",
       "datasource": {
         "type": "prometheus",
-        "uid": "lab5-prometheus"
+        "uid": "${lab5_source}"
       },
       "gridPos": {
         "h": 8,
@@ -212,7 +212,7 @@
       "type": "timeseries",
       "datasource": {
         "type": "prometheus",
-        "uid": "lab5-prometheus"
+        "uid": "${lab5_source}"
       },
       "gridPos": {
         "h": 8,
@@ -265,7 +265,7 @@
       "type": "bargauge",
       "datasource": {
         "type": "prometheus",
-        "uid": "lab5-prometheus"
+        "uid": "${lab5_source}"
       },
       "gridPos": {
         "h": 8,
@@ -311,7 +311,7 @@
       "type": "timeseries",
       "datasource": {
         "type": "prometheus",
-        "uid": "lab5-prometheus"
+        "uid": "${lab5_source}"
       },
       "gridPos": {
         "h": 8,
@@ -363,7 +363,7 @@
       "type": "timeseries",
       "datasource": {
         "type": "prometheus",
-        "uid": "lab5-prometheus"
+        "uid": "${lab5_source}"
       },
       "gridPos": {
         "h": 8,
@@ -415,7 +415,7 @@
       "type": "bargauge",
       "datasource": {
         "type": "prometheus",
-        "uid": "lab5-prometheus"
+        "uid": "${lab5_source}"
       },
       "gridPos": {
         "h": 8,
@@ -441,7 +441,7 @@
         },
         "overrides": []
       },
-      "description": "Настроенный максимум открытых соединений для каждого API. До эксперимента используется значение из .env.",
+      "description": "Настроенный максимум открытых соединений каждого API в конце выбранного интервала.",
       "options": {
         "orientation": "horizontal",
         "displayMode": "basic",
@@ -486,7 +486,7 @@
         "showTime": true,
         "sortOrder": "Descending"
       },
-      "description": "Журналы всех шести экземпляров, кроме периодических /ready."
+      "description": "Журналы всех шести экземпляров, кроме периодических /ready. Источник — Loki текущего стенда; для просмотра нажмите «Текущий стенд»."
     },
     {
       "id": 10,
@@ -519,30 +519,43 @@
         "showTime": true,
         "sortOrder": "Descending"
       },
-      "description": "Выбор upstream для запросов через Nginx."
+      "description": "Выбор upstream для запросов через Nginx. Источник — Loki текущего стенда; для просмотра нажмите «Текущий стенд»."
     }
   ],
   "templating": {
     "list": [
+      {
+        "name": "lab5_source",
+        "label": "Метрики",
+        "type": "datasource",
+        "query": "prometheus",
+        "regex": "/^(Prometheus|WebLab5 (Archive )?Prometheus)$/",
+        "refresh": 1,
+        "current": {
+          "text": "Prometheus",
+          "value": "lab5-prometheus"
+        },
+        "options": []
+      },
       {
         "name": "read_route",
         "label": "Чтения",
         "type": "custom",
         "query": "Все API GET : /api/v[12]/.*,Содержимое аптечки : /api/v2/cabinets/[^/]+/items",
         "current": {
-          "text": "Все API GET",
-          "value": "/api/v[12]/.*"
+          "text": "Содержимое аптечки",
+          "value": "/api/v2/cabinets/[^/]+/items"
         },
         "options": [
           {
             "text": "Все API GET",
             "value": "/api/v[12]/.*",
-            "selected": true
+            "selected": false
           },
           {
             "text": "Содержимое аптечки",
             "value": "/api/v2/cabinets/[^/]+/items",
-            "selected": false
+            "selected": true
           }
         ],
         "includeAll": false,
@@ -550,5 +563,33 @@
         "hide": 0
       }
     ]
-  }
+  },
+  "timezone": "Europe/Moscow",
+  "description": "Текущий стенд WebLab №5: последние 15 минут, обновление каждые 10 секунд. Запуск нагрузки: make load-web5. Ссылки сверху открывают сохранённые замеры 23 ноября 2026 года.",
+  "links": [
+    {
+      "title": "Замеры: пул 6 · 23 ноября",
+      "type": "link",
+      "url": "?from=1795434740000&to=1795434925000&var-lab5_source=lab5-archive-prometheus&var-read_route=%2Fapi%2Fv2%2Fcabinets%2F%5B%5E%2F%5D%2B%2Fitems",
+      "keepTime": false,
+      "includeVars": false,
+      "targetBlank": false
+    },
+    {
+      "title": "Замеры: пул 12 · 23 ноября",
+      "type": "link",
+      "url": "?from=1795435035000&to=1795435220000&var-lab5_source=lab5-archive-prometheus&var-read_route=%2Fapi%2Fv2%2Fcabinets%2F%5B%5E%2F%5D%2B%2Fitems",
+      "keepTime": false,
+      "includeVars": false,
+      "targetBlank": false
+    },
+    {
+      "title": "Текущий стенд",
+      "type": "link",
+      "url": "?from=now-15m&to=now&refresh=10s&var-lab5_source=lab5-prometheus&var-read_route=%2Fapi%2Fv%5B12%5D%2F.%2A",
+      "keepTime": false,
+      "includeVars": false,
+      "targetBlank": false
+    }
+  ]
 }
