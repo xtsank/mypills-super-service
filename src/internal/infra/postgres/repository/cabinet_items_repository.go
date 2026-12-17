@@ -7,20 +7,20 @@ import (
 	"fmt"
 
 	"github.com/google/uuid"
-	"github.com/jmoiron/sqlx"
 	"github.com/samber/do/v2"
 	"github.com/xtsank/mypills-super-service/src/internal/domain/cabinet"
 	apperrors "github.com/xtsank/mypills-super-service/src/internal/errors"
+	pgDB "github.com/xtsank/mypills-super-service/src/internal/infra/postgres/db"
 	"github.com/xtsank/mypills-super-service/src/internal/infra/postgres/entity"
 	"github.com/xtsank/mypills-super-service/src/internal/infra/postgres/queries"
 )
 
 type PostgresCabinetItemRepository struct {
-	db *sqlx.DB
+	db *pgDB.ObservedDB
 }
 
 func NewPostgresCabinetItemRepository(i do.Injector) (cabinet.ICabinetItemRepository, error) {
-	return &PostgresCabinetItemRepository{db: do.MustInvoke[*sqlx.DB](i)}, nil
+	return &PostgresCabinetItemRepository{db: do.MustInvoke[*pgDB.ObservedDB](i)}, nil
 }
 
 func mapCabinetItemEntity(e entity.CabinetItemDetailsEntity) cabinet.Item {

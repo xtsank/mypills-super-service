@@ -3,6 +3,11 @@ package queries
 type MedicineQueries struct {
 	Count                   string
 	ListIDs                 string
+	List                    string
+	BatchSubstances         string
+	BatchDosages            string
+	BatchContraindications  string
+	BatchRecommendations    string
 	SelectByID              string
 	SelectByIllness         string
 	SelectSubstances        string
@@ -25,6 +30,12 @@ type MedicineQueries struct {
 }
 
 var Medicine = MedicineQueries{
+	List: `SELECT * FROM Medicine WHERE ($1::uuid IS NULL OR id=$1)
+ AND ($2='' OR name ILIKE '%' || $2 || '%' ESCAPE chr(92)) ORDER BY name,id LIMIT $3 OFFSET $4`,
+	BatchSubstances:        `SELECT * FROM Medicine_Substance WHERE medicine_id IN (?)`,
+	BatchDosages:           `SELECT * FROM Dosage WHERE medicine_id IN (?)`,
+	BatchContraindications: `SELECT medicine_id, illness_id FROM Contraindications WHERE medicine_id IN (?)`,
+	BatchRecommendations:   `SELECT medicine_id, illness_id FROM Recommendations WHERE medicine_id IN (?)`,
 	Count: `SELECT count(*) FROM Medicine WHERE ($1::uuid IS NULL OR id=$1)
 		AND ($2='' OR name ILIKE '%' || $2 || '%' ESCAPE chr(92))`,
 	ListIDs: `SELECT id FROM Medicine WHERE ($1::uuid IS NULL OR id=$1)

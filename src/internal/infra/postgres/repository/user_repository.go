@@ -6,20 +6,20 @@ import (
 	"errors"
 
 	"github.com/google/uuid"
-	"github.com/jmoiron/sqlx"
 	"github.com/samber/do/v2"
 	"github.com/xtsank/mypills-super-service/src/internal/domain/user"
 	appErrors "github.com/xtsank/mypills-super-service/src/internal/errors"
+	pgDB "github.com/xtsank/mypills-super-service/src/internal/infra/postgres/db"
 	"github.com/xtsank/mypills-super-service/src/internal/infra/postgres/entity"
 	"github.com/xtsank/mypills-super-service/src/internal/infra/postgres/queries"
 )
 
 type PostgresUserRepository struct {
-	db *sqlx.DB
+	db *pgDB.ObservedDB
 }
 
 func NewPostgresUserRepository(i do.Injector) (user.IUserRepository, error) {
-	return &PostgresUserRepository{db: do.MustInvoke[*sqlx.DB](i)}, nil
+	return &PostgresUserRepository{db: do.MustInvoke[*pgDB.ObservedDB](i)}, nil
 }
 
 func (r *PostgresUserRepository) ExistsByLogin(ctx context.Context, login string) (bool, error) {
@@ -166,7 +166,7 @@ func (r *PostgresUserRepository) FindByID(ctx context.Context, id uuid.UUID) (*u
 	)
 }
 
-func (r *PostgresUserRepository) insertBase(ctx context.Context, tx *sqlx.Tx, u *user.User) error {
+func (r *PostgresUserRepository) insertBase(ctx context.Context, tx *pgDB.ObservedTx, u *user.User) error {
 	ent := entity.UserEntity{
 		ID:         u.ID,
 		Login:      u.Login,
@@ -189,7 +189,7 @@ func (r *PostgresUserRepository) insertBase(ctx context.Context, tx *sqlx.Tx, u 
 	return nil
 }
 
-func (r *PostgresUserRepository) insertIllnesses(ctx context.Context, tx *sqlx.Tx, userID uuid.UUID, illnesses []uuid.UUID) error {
+func (r *PostgresUserRepository) insertIllnesses(ctx context.Context, tx *pgDB.ObservedTx, userID uuid.UUID, illnesses []uuid.UUID) error {
 	if len(illnesses) == 0 {
 		return nil
 	}
@@ -210,7 +210,7 @@ func (r *PostgresUserRepository) insertIllnesses(ctx context.Context, tx *sqlx.T
 	return nil
 }
 
-func (r *PostgresUserRepository) insertAllergies(ctx context.Context, tx *sqlx.Tx, userID uuid.UUID, allergies []uuid.UUID) error {
+func (r *PostgresUserRepository) insertAllergies(ctx context.Context, tx *pgDB.ObservedTx, userID uuid.UUID, allergies []uuid.UUID) error {
 	if len(allergies) == 0 {
 		return nil
 	}
@@ -257,7 +257,7 @@ func (r *PostgresUserRepository) Create(ctx context.Context, u *user.User) error
 	return nil
 }
 
-func (r *PostgresUserRepository) deleteIllnesses(ctx context.Context, tx *sqlx.Tx, userID uuid.UUID) error {
+func (r *PostgresUserRepository) deleteIllnesses(ctx context.Context, tx *pgDB.ObservedTx, userID uuid.UUID) error {
 	query := queries.User.DeleteIllnesses
 	_, err := tx.ExecContext(ctx, query, userID)
 	if err != nil {
@@ -266,7 +266,7 @@ func (r *PostgresUserRepository) deleteIllnesses(ctx context.Context, tx *sqlx.T
 	return nil
 }
 
-func (r *PostgresUserRepository) deleteAllergies(ctx context.Context, tx *sqlx.Tx, userID uuid.UUID) error {
+func (r *PostgresUserRepository) deleteAllergies(ctx context.Context, tx *pgDB.ObservedTx, userID uuid.UUID) error {
 	query := queries.User.DeleteAllergies
 	_, err := tx.ExecContext(ctx, query, userID)
 	if err != nil {
@@ -275,7 +275,7 @@ func (r *PostgresUserRepository) deleteAllergies(ctx context.Context, tx *sqlx.T
 	return nil
 }
 
-func (r *PostgresUserRepository) updateBase(ctx context.Context, tx *sqlx.Tx, u *user.User) error {
+func (r *PostgresUserRepository) updateBase(ctx context.Context, tx *pgDB.ObservedTx, u *user.User) error {
 	ent := entity.UserEntity{
 		ID:         u.ID,
 		Login:      u.Login,

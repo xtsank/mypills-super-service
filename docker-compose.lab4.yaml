@@ -1,0 +1,133 @@
+# Run through scripts/lab4-stand.py: it supplies a unique project and frozen env.
+x-monitor: &monitor
+  restart: "no"
+  cpuset: ${LAB4_MONITOR_CPUS:?Initialize the stand first}
+  logging:
+    driver: local
+    options: {max-size: 10m, max-file: "2"}
+
+services:
+  db:
+    image: ${LAB4_DB_IMAGE:?}
+    restart: "no"
+    environment:
+      POSTGRES_USER: mypills_lab4
+      POSTGRES_PASSWORD: lab4-isolated-test-only
+      POSTGRES_DB: mypills_lab4
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./src/internal/infra/postgres/init/init.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro
+      - ./tests/fixtures/e2e_seed.sql:/docker-entrypoint-initdb.d/02-catalog.sql:ro
+    healthcheck:
+      test: [CMD-SHELL, 'pg_isready -h 127.0.0.1 -U mypills_lab4 -d mypills_lab4']
+      interval: 2s
+      timeout: 2s
+      retries: 30
+
+  app:
+    image: ${LAB4_APP_IMAGE:?}
+    restart: "no"
+    cpuset: ${LAB4_APP_CPUS:?}
+    cpus: 1
+    mem_limit: 64m
+    memswap_limit: 64m
+    depends_on:
+      db: {condition: service_healthy}
+    environment:
+      DB_HOST: db
+      DB_PORT: "5432"
+      DB_USER: mypills_lab4
+      DB_PASSWORD: lab4-isolated-test-only
+      DB_NAME: mypills_lab4
+      SECRET_KEY: lab4-isolated-test-only-jwt-key
+      SERVER_PORT: "8080"
+      TOKEN_DURATION: "86400"
+      AUTH_PASSWORD_CACHE_TTL: 30s
+      DB_MAX_OPEN_CONNS: "50"
+      DB_MAX_IDLE_CONNS: "25"
+      DB_CONN_MAX_LIFETIME: 1h
+      DB_CONN_MAX_IDLE_TIME: 5m
+      LOG_LEVEL: info
+      LOG_FILE: /tmp/mypills-lab4.log
+    ports: ["127.0.0.1:${LAB4_API_PORT:?}:8080"]
+    healthcheck:
+      test: [CMD, wget, -q, -O, /dev/null, 'http://127.0.0.1:8080/ready']
+      interval: 2s
+      timeout: 2s
+      retries: 30
+      start_period: 10s
+
+  prometheus:
+    <<: *monitor
+    image: ${LAB4_PROMETHEUS_IMAGE:?}
+    cpus: 1
+    mem_limit: 640m
+    memswap_limit: 640m
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=7d
+      - --web.enable-remote-write-receiver
+      - --web.enable-admin-api
+      - --enable-feature=native-histograms
+    volumes:
+      - ${LAB4_PROMETHEUS_CONFIG:?}:/etc/prometheus/prometheus.yml:ro
+      - prometheus_data:/prometheus
+    ports: ["127.0.0.1:${LAB4_PROMETHEUS_PORT:?}:9090"]
+    depends_on: [app, cadvisor]
+    networks: [default, monitoring]
+
+  cadvisor:
+    <<: *monitor
+    image: ${LAB4_CADVISOR_IMAGE:?}
+    cpus: 1
+    mem_limit: 384m
+    memswap_limit: 384m
+    privileged: true
+    cgroup: host
+    devices: [/dev/kmsg:/dev/kmsg]
+    command:
+      - --docker_only=true
+      - --housekeeping_interval=2s
+      - --allow_dynamic_housekeeping=false
+      - --store_container_labels=false
+      - --whitelisted_container_labels=com.docker.compose.project,com.docker.compose.service
+      - --enable_metrics=cpu,memory,network,disk,diskIO,oom_event
+    volumes:
+      - /:/rootfs:ro
+      - /var/run:/var/run:ro
+      - /sys:/sys:ro
+      - ${LAB4_DOCKER_ROOT:?}:${LAB4_DOCKER_ROOT:?}:ro
+      - /dev/disk:/dev/disk:ro
+
+  k6:
+    profiles: [load]
+    image: ${LAB4_K6_IMAGE:?}
+    restart: "no"
+    cpuset: ${LAB4_K6_CPUS:?}
+    cpus: 1
+    mem_limit: ${LAB4_K6_MEMORY:-768m}
+    memswap_limit: ${LAB4_K6_MEMORY:-768m}
+    user: "${LAB4_UID:?}:${LAB4_GID:?}"
+    environment:
+      BASE_URL: http://app:8080
+      K6_PROMETHEUS_RW_SERVER_URL: http://prometheus:9090/api/v1/write
+      K6_PROMETHEUS_RW_PUSH_INTERVAL: 2s
+      K6_PROMETHEUS_RW_TREND_AS_NATIVE_HISTOGRAM: "true"
+      K6_PROMETHEUS_RW_STALE_MARKERS: "true"
+    volumes:
+      - ./lab4:/scripts:ro
+      - ${LAB4_RESULTS_DIR:?}:/results
+    command: [version]
+    depends_on:
+      app: {condition: service_healthy}
+      prometheus: {condition: service_started}
+
+volumes:
+  pgdata:
+  prometheus_data:
+
+networks:
+  monitoring:
+    external: true
+    name: mypills-monitoring

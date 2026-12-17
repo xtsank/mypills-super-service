@@ -1,0 +1,57 @@
+{
+  "uid": "mypills-home",
+  "title": "MyPills · Все дашборды",
+  "tags": [
+    "mypills"
+  ],
+  "schemaVersion": 39,
+  "version": 1,
+  "editable": false,
+  "time": {
+    "from": "now-1h",
+    "to": "now"
+  },
+  "links": [
+    {
+      "title": "Папка MyPills",
+      "type": "link",
+      "url": "/dashboards/f/mypills",
+      "targetBlank": false
+    },
+    {
+      "title": "ЛР №3 · SQL и GORM",
+      "type": "link",
+      "url": "/d/mypills-lab3",
+      "targetBlank": false
+    },
+    {
+      "title": "ЛР №4 · Нагрузочное тестирование",
+      "type": "link",
+      "url": "/d/mypills-lab4",
+      "targetBlank": false
+    },
+    {
+      "title": "WebLab №5 · Метрики и логи",
+      "type": "link",
+      "url": "/d/mypills-lab5",
+      "targetBlank": false
+    }
+  ],
+  "panels": [
+    {
+      "id": 1,
+      "type": "text",
+      "title": "Мониторинг MyPills",
+      "gridPos": {
+        "h": 12,
+        "w": 24,
+        "x": 0,
+        "y": 0
+      },
+      "options": {
+        "mode": "markdown",
+        "content": "# Все лабораторные в одном месте\n\n- **[ЛР №3 · SQL и GORM](/d/mypills-lab3)** — сохранённые результаты сравнения способов доступа к PostgreSQL.\n- **[ЛР №4 · Нагрузочное тестирование](/d/mypills-lab4)** — архив HTTP-метрик, сессий, задержек, базы данных и ресурсов.\n- **[WebLab №5 · Метрики и логи](/d/mypills-lab5)** — метрики и журналы запущенного приложения.\n\nВсе дашборды доступны в **[Dashboards → MyPills](/dashboards/f/mypills)**.\n\n**История ЛР №4 — ниже.** Внутри любого архивного дашборда используйте меню **«Все прогоны ЛР №4»**: при переходе автоматически выбираются нужные даты и фильтры. На графиках включены маркеры прогрева, ступеней, перегрузки, восстановления и завершения. Метки восстановлены по сохранённому расписанию и фактическому началу k6.\n\nДля работающего стенда ЛР №4 есть отдельная ссылка **«Текущий стенд»**. После новых испытаний выполните `make monitoring-up`, чтобы обновить историю."
+      }
+    }
+  ]
+}

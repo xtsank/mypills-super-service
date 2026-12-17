@@ -4,7 +4,7 @@ import { sleep } from 'k6';
 import { Counter, Rate, Trend } from 'k6/metrics';
 
 const base = __ENV.BASE_URL || 'http://nginx';
-const medicine = '00000000-0000-4000-8000-000000000042';
+const medicine = __ENV.MEDICINE_ID || '00000000-0000-4000-8000-000000000042';
 const warmup = Number(__ENV.WARMUP_SECONDS || 30);
 const duration = Number(__ENV.MEASURE_SECONDS || 180);
 const writerPort = Number(__ENV.APP_PORT || 8081);

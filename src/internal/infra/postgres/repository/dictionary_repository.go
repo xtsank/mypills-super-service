@@ -4,19 +4,19 @@ import (
 	"context"
 
 	"github.com/google/uuid"
-	"github.com/jmoiron/sqlx"
 	"github.com/samber/do/v2"
 	"github.com/xtsank/mypills-super-service/src/internal/domain/dictionary"
 	appErrors "github.com/xtsank/mypills-super-service/src/internal/errors"
+	pgDB "github.com/xtsank/mypills-super-service/src/internal/infra/postgres/db"
 	"github.com/xtsank/mypills-super-service/src/internal/infra/postgres/queries"
 )
 
 type PostgresDictionaryRepository struct {
-	db *sqlx.DB
+	db *pgDB.ObservedDB
 }
 
 func NewPostgresDictionaryRepository(i do.Injector) (dictionary.IRepository, error) {
-	db := do.MustInvoke[*sqlx.DB](i)
+	db := do.MustInvoke[*pgDB.ObservedDB](i)
 	return &PostgresDictionaryRepository{db: db}, nil
 }
 
@@ -56,5 +56,3 @@ func (r *PostgresDictionaryRepository) list(ctx context.Context, query string) (
 	}
 	return items, nil
 }
-
-

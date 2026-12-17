@@ -6,6 +6,15 @@ datasources:
     access: proxy
     url: http://prometheus:9090
     isDefault: true
+    jsonData:
+      timeInterval: 5s
+  - name: WebLab5 Archive Prometheus
+    uid: lab5-archive-prometheus
+    type: prometheus
+    access: proxy
+    url: http://lab5-history:9090
+    jsonData:
+      timeInterval: 5s
   - name: Loki
     uid: lab5-loki
     type: loki

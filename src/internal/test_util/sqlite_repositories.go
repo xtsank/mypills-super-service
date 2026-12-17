@@ -10,6 +10,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"github.com/xtsank/mypills-super-service/src/internal/domain/cabinet_item"
 	"github.com/xtsank/mypills-super-service/src/internal/domain/medicine"
+	pgdb "github.com/xtsank/mypills-super-service/src/internal/infra/postgres/db"
 	pgrepo "github.com/xtsank/mypills-super-service/src/internal/infra/postgres/repository"
 )
 
@@ -33,6 +34,7 @@ func NewMedicineRepository(t *testing.T) medicine.IMedicineRepository {
 	t.Helper()
 	injector := do.New()
 	do.ProvideValue(injector, openSQLite(t, sqliteMedicineSchema))
+	do.Provide(injector, pgdb.NewObservedDB)
 	repo, err := pgrepo.NewPostgresMedicineRepository(injector)
 	require.NoError(t, err)
 	return repo
@@ -42,6 +44,7 @@ func NewCabinetRepository(t *testing.T) cabinet_item.ICabinetItemRepository {
 	t.Helper()
 	injector := do.New()
 	do.ProvideValue(injector, openSQLite(t, sqliteCabinetSchema))
+	do.Provide(injector, pgdb.NewObservedDB)
 	repo, err := pgrepo.NewPostgresLegacyCabinetItemRepository(injector)
 	require.NoError(t, err)
 	return repo

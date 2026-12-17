@@ -44,6 +44,24 @@
         "options": []
       },
       {
+        "name": "visible_fields",
+        "type": "query",
+        "hide": 2,
+        "skipUrlSync": true,
+        "datasource": {
+          "type": "grafana-postgresql-datasource",
+          "uid": "lab3-postgres"
+        },
+        "query": "SELECT CASE WHEN ${scenario:sqlstring} = 'mixed' THEN '^(Время|Задержка|Перцентиль|SQL|GORM)( · запись)?$' ELSE '^(Время|Задержка|Перцентиль|SQL|GORM)$' END AS __text, CASE WHEN ${scenario:sqlstring} = 'mixed' THEN '^(Время|Задержка|Перцентиль|SQL|GORM)( · запись)?$' ELSE '^(Время|Задержка|Перцентиль|SQL|GORM)$' END AS __value",
+        "definition": "SELECT CASE WHEN ${scenario:sqlstring} = 'mixed' THEN '^(Время|Задержка|Перцентиль|SQL|GORM)( · запись)?$' ELSE '^(Время|Задержка|Перцентиль|SQL|GORM)$' END AS __text, CASE WHEN ${scenario:sqlstring} = 'mixed' THEN '^(Время|Задержка|Перцентиль|SQL|GORM)( · запись)?$' ELSE '^(Время|Задержка|Перцентиль|SQL|GORM)$' END AS __value",
+        "refresh": 1,
+        "sort": 0,
+        "current": {},
+        "options": [],
+        "multi": false,
+        "includeAll": false
+      },
+      {
         "name": "repeat",
         "label": "Повтор",
         "type": "query",
@@ -146,7 +164,7 @@
     },
     {
       "id": 2,
-      "type": "table",
+      "type": "barchart",
       "title": "Перцентили задержек",
       "gridPos": {
         "x": 0,
@@ -168,154 +186,115 @@
           "editorMode": "code",
           "rawQuery": true,
           "format": "table",
-          "rawSql": "WITH p AS (\n    SELECT variant, operation, count(*) AS samples,\n           percentile_disc(ARRAY[0.50, 0.75, 0.90, 0.95, 0.99])\n               WITHIN GROUP (ORDER BY duration_ns) AS quantiles\n    FROM lab3_samples WHERE run_id = ${run_id:sqlstring} AND scenario = ${scenario:sqlstring} AND repeat = ${repeat:sqlstring}::integer\n  AND phase = 'measure' AND status = 'ok'\n    GROUP BY variant, operation\n)\nSELECT upper(variant) AS \"Вариант\", operation AS \"Операция\", samples AS \"Замеры\",\n       quantiles[1] / 1e6 AS p50, quantiles[2] / 1e6 AS p75, quantiles[3] / 1e6 AS p90,\n       quantiles[4] / 1e6 AS p95, quantiles[5] / 1e6 AS p99\nFROM p ORDER BY operation, variant DESC"
+          "rawSql": "WITH p AS (\n    SELECT variant, operation,\n           percentile_disc(ARRAY[0.50, 0.75, 0.90, 0.95, 0.99])\n               WITHIN GROUP (ORDER BY duration_ns) AS quantiles\n    FROM lab3_samples\n    WHERE run_id = ${run_id:sqlstring}\n      AND scenario = ${scenario:sqlstring}\n      AND repeat = ${repeat:sqlstring}::integer\n      AND phase = 'measure' AND status = 'ok'\n    GROUP BY variant, operation\n)\nSELECT label AS \"Перцентиль\",\n       max(quantiles[idx]) FILTER (WHERE variant = 'sql' AND (${scenario:sqlstring} <> 'mixed' OR operation = 'page')) / 1e6 AS \"SQL\",\n       max(quantiles[idx]) FILTER (WHERE variant = 'gorm' AND (${scenario:sqlstring} <> 'mixed' OR operation = 'page')) / 1e6 AS \"GORM\",\n       max(quantiles[idx]) FILTER (WHERE variant = 'sql' AND ${scenario:sqlstring} = 'mixed' AND operation = 'rename') / 1e6 AS \"SQL · запись\",\n       max(quantiles[idx]) FILTER (WHERE variant = 'gorm' AND ${scenario:sqlstring} = 'mixed' AND operation = 'rename') / 1e6 AS \"GORM · запись\"\nFROM p CROSS JOIN (VALUES (1, 'p50'), (2, 'p75'), (3, 'p90'), (4, 'p95'), (5, 'p99')) AS ranks(idx, label)\nGROUP BY idx, label\nORDER BY idx"
         }
       ],
       "options": {
-        "showHeader": true
+        "xField": "Перцентиль",
+        "orientation": "vertical",
+        "stacking": "none",
+        "groupWidth": 0.7,
+        "barWidth": 0.9,
+        "showValue": "auto",
+        "fullHighlight": true,
+        "xTickLabelRotation": 0,
+        "xTickLabelSpacing": 0,
+        "legend": {
+          "showLegend": true,
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "none"
+        }
       },
       "fieldConfig": {
-        "defaults": {},
+        "defaults": {
+          "unit": "ms",
+          "decimals": 3,
+          "min": 0,
+          "custom": {
+            "axisLabel": "Задержка",
+            "fillOpacity": 80,
+            "lineWidth": 1
+          }
+        },
         "overrides": [
           {
             "matcher": {
               "id": "byName",
-              "options": "Вариант"
+              "options": "SQL"
             },
             "properties": [
               {
-                "id": "custom.width",
-                "value": 95
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "blue"
+                }
               }
             ]
           },
           {
             "matcher": {
               "id": "byName",
-              "options": "Операция"
+              "options": "GORM"
             },
             "properties": [
               {
-                "id": "custom.width",
-                "value": 110
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "orange"
+                }
               }
             ]
           },
           {
             "matcher": {
               "id": "byName",
-              "options": "Замеры"
+              "options": "SQL · запись"
             },
             "properties": [
               {
-                "id": "custom.width",
-                "value": 95
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "purple"
+                }
               }
             ]
           },
           {
             "matcher": {
               "id": "byName",
-              "options": "p50"
+              "options": "GORM · запись"
             },
             "properties": [
               {
-                "id": "custom.width",
-                "value": 112
-              },
-              {
-                "id": "unit",
-                "value": "ms"
-              },
-              {
-                "id": "decimals",
-                "value": 3
-              }
-            ]
-          },
-          {
-            "matcher": {
-              "id": "byName",
-              "options": "p75"
-            },
-            "properties": [
-              {
-                "id": "custom.width",
-                "value": 112
-              },
-              {
-                "id": "unit",
-                "value": "ms"
-              },
-              {
-                "id": "decimals",
-                "value": 3
-              }
-            ]
-          },
-          {
-            "matcher": {
-              "id": "byName",
-              "options": "p90"
-            },
-            "properties": [
-              {
-                "id": "custom.width",
-                "value": 112
-              },
-              {
-                "id": "unit",
-                "value": "ms"
-              },
-              {
-                "id": "decimals",
-                "value": 3
-              }
-            ]
-          },
-          {
-            "matcher": {
-              "id": "byName",
-              "options": "p95"
-            },
-            "properties": [
-              {
-                "id": "custom.width",
-                "value": 112
-              },
-              {
-                "id": "unit",
-                "value": "ms"
-              },
-              {
-                "id": "decimals",
-                "value": 3
-              }
-            ]
-          },
-          {
-            "matcher": {
-              "id": "byName",
-              "options": "p99"
-            },
-            "properties": [
-              {
-                "id": "custom.width",
-                "value": 112
-              },
-              {
-                "id": "unit",
-                "value": "ms"
-              },
-              {
-                "id": "decimals",
-                "value": 3
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "green"
+                }
               }
             ]
           }
         ]
       },
-      "description": "Перцентили ближайшего ранга по успешным операциям основной фазы."
+      "description": "Перцентили ближайшего ранга по успешным операциям основной фазы. X — p50/p75/p90/p95/p99, Y — задержка в мс. Столбцы SQL и GORM сравниваются рядом; в mixed чтение и запись показаны отдельно. Точные значения — при наведении.",
+      "pluginVersion": "12.3.3",
+      "transformations": [
+        {
+          "id": "filterFieldsByName",
+          "options": {
+            "include": {
+              "pattern": "${visible_fields:raw}"
+            }
+          }
+        }
+      ]
     },
     {
       "id": 3,
@@ -454,7 +433,17 @@
           }
         ]
       },
-      "description": "Ноль соответствует первой операции измеряемой фазы каждого варианта. В mixed серии SQL и GORM показывают чтение, серии «запись» — переименование."
+      "description": "Ноль соответствует первой операции измеряемой фазы каждого варианта. В mixed серии SQL и GORM показывают чтение, серии «запись» — переименование.",
+      "transformations": [
+        {
+          "id": "filterFieldsByName",
+          "options": {
+            "include": {
+              "pattern": "${visible_fields:raw}"
+            }
+          }
+        }
+      ]
     },
     {
       "id": 4,
@@ -510,10 +499,15 @@
         "defaults": {
           "unit": "percent",
           "custom": {
-            "show": "lines",
+            "show": "points+lines",
+            "pointSize": {
+              "fixed": 5
+            },
             "lineWidth": 2,
             "axisLabel": "Доля операций"
-          }
+          },
+          "min": 0,
+          "decimals": 2
         },
         "overrides": [
           {
@@ -591,10 +585,32 @@
                 }
               }
             ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "^(SQL|GORM)( · запись)?$"
+            },
+            "properties": [
+              {
+                "id": "max",
+                "value": 100
+              }
+            ]
           }
         ]
       },
-      "description": "Для каждой задержки показывает процент операций, которые завершились за это время или быстрее."
+      "description": "Для каждой задержки показывает процент операций, которые завершились за это время или быстрее. Наведите курсор на точку кривой: подсказка показывает задержку в мс и накопленную долю в процентах. Точки включены для обработки наведения XY-панелью Grafana.",
+      "transformations": [
+        {
+          "id": "filterFieldsByName",
+          "options": {
+            "include": {
+              "pattern": "${visible_fields:raw}"
+            }
+          }
+        }
+      ]
     },
     {
       "id": 5,
@@ -741,7 +757,7 @@
           "editorMode": "code",
           "rawQuery": true,
           "format": "table",
-          "rawSql": "WITH phases AS (\n    SELECT item\n    FROM lab3_runs CROSS JOIN LATERAL jsonb_array_elements(summary->'series') AS item\n    WHERE run_id = ${run_id:sqlstring}\n      AND item->>'scenario' = ${scenario:sqlstring}\n      AND (item->>'repeat')::integer = ${repeat:sqlstring}::integer\n)\nSELECT upper(item->>'variant') AS \"Вариант\", label AS \"Фаза\",\n       (item->phase->>'operations')::bigint AS \"Операции\",\n       (item->phase->>'duration_ns')::bigint / 1e9 AS \"Длительность\"\nFROM phases CROSS JOIN (VALUES ('warmup', 'Прогрев', 1),\n    ('measure', 'Измерение', 2), ('teardown', 'Завершение', 3)) AS phase_names(phase, label, sort)\nORDER BY item->>'variant' DESC, sort"
+          "rawSql": "WITH phases AS (\n    SELECT item\n    FROM lab3_runs CROSS JOIN LATERAL jsonb_array_elements(summary->'series') AS item\n    WHERE run_id = ${run_id:sqlstring}\n      AND item->>'scenario' = ${scenario:sqlstring}\n      AND (item->>'repeat')::integer = ${repeat:sqlstring}::integer\n)\nSELECT upper(item->>'variant') AS \"Вариант\", label AS \"Фаза\",\n       (item->phase->>'operations')::bigint AS \"Операции\",\n       (item->phase->>'duration_ns')::bigint / 1e9 AS \"Длительность\"\nFROM phases CROSS JOIN (VALUES ('warmup', 'Прогрев', 1),\n    ('measure', 'Измерение', 2), ('teardown', 'Завершение (очистка)', 3)) AS phase_names(phase, label, sort)\nORDER BY item->>'variant' DESC, sort"
         }
       ],
       "options": {
@@ -764,7 +780,8 @@
           }
         ]
       },
-      "description": "В смешанном сценарии таблица показывает суммарное число чтений и записей. Время измеряется по каждой фазе целиком."
+      "description": "Число операций относится только к сценарию каталога. Завершение (teardown) — закрытие пула соединений и DROP DATABASE временной копии БД: операций сценария 0, но служебная очистка занимает время. Она не входит в задержки и перцентили операций. В mixed число чтений и записей суммируется."
     }
-  ]
+  ],
+  "version": 1
 }
