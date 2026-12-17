@@ -5,6 +5,7 @@ import (
 	stderrors "errors"
 
 	"github.com/samber/do/v2"
+	"github.com/xtsank/mypills-super-service/src/internal/config"
 	"github.com/xtsank/mypills-super-service/src/internal/domain/user"
 	"github.com/xtsank/mypills-super-service/src/internal/errors"
 	"github.com/xtsank/mypills-super-service/src/internal/service/command"
@@ -17,13 +18,14 @@ type IProfileService interface {
 }
 
 type ProfileService struct {
+	lab5     bool
 	userRepo user.IUserRepository
 }
 
 func NewProfileService(i do.Injector) (IProfileService, error) {
 	userRepo := do.MustInvoke[user.IUserRepository](i)
 
-	return &ProfileService{userRepo: userRepo}, nil
+	return &ProfileService{userRepo: userRepo, lab5: do.MustInvoke[*config.Config](i).AuthMode == "lab5"}, nil
 }
 
 func (s *ProfileService) GetProfile(ctx context.Context, cmd *command.GetProfileCmd) (*res.ProfileResDto, error) {
@@ -52,6 +54,9 @@ func (s *ProfileService) UpdateProfile(ctx context.Context, cmd *command.UpdateP
 		return nil, errors.ErrUnauthorized.WithSource()
 	}
 
+	if s.lab5 && cmd.Email != nil && *cmd.Email != u.Email {
+		return nil, errors.New("EMAIL_IMMUTABLE", "Смена почты в режиме ЛР5 недоступна.", 403)
+	}
 	updated, err := user.NewUpdatedUser(u, cmd.Email, cmd.Sex, cmd.Weight, cmd.Age,
 		cmd.IsPregnant, cmd.IsDriver, cmd.Illnesses, cmd.Allergies)
 	if err != nil {

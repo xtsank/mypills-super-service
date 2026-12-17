@@ -9,6 +9,7 @@ COPY . .
 RUN CGO_ENABLED=0 GOOS=linux go build -o /mypills-app ./src/cmd/app/main.go ./src/cmd/app/app.go
 
 FROM alpine:latest
+RUN apk add --no-cache ca-certificates
 WORKDIR /root/
 
 COPY --from=builder /mypills-app .

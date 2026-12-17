@@ -8,7 +8,7 @@ export default defineConfig({
     host: true,
     port: 5173,
     proxy: {
-      "/api/": "http://127.0.0.1:8088"
+      "/api/": process.env.VITE_API_PROXY_TARGET || "http://127.0.0.1:8088"
     }
   },
   preview: {

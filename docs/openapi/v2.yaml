@@ -44,7 +44,7 @@ paths:
               illnesses: []
       responses:
         '201':
-          description: Пользователь создан; токен позволяет продолжить сценарий.
+          description: Пользователь создан. В режиме lab5 возвращается next=login_required без токена.
           headers:
             Location:
               description: URI профиля нового пользователя.
@@ -70,8 +70,8 @@ paths:
     post:
       tags: [Auth]
       operationId: issueToken
-      summary: Получить токен по логину и паролю
-      description: Токен выдаётся без сохранения адресуемой сессии на сервере.
+      summary: Начать вход по логину и паролю
+      description: В обычном режиме выдаётся JWT. В AUTH_MODE=lab5 возвращается challenge_id и next=code_required; JWT выдаётся только после email-кода.
       security: []
       requestBody:
         required: true
@@ -81,7 +81,7 @@ paths:
             example: { login: user0001, password: strongpass123 }
       responses:
         '200':
-          description: Токен выдан.
+          description: Выдан токен либо запущено email-подтверждение в режиме lab5.
           content:
             application/json:
               schema: { $ref: '#/components/schemas/AuthResult' }
@@ -97,6 +97,100 @@ paths:
                   is_driver: true
                   allergies: []
                   illnesses: []
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '423': { description: Вход заблокирован после пяти неверных паролей. }
+        '429': { description: Повторите запрос письма позже. }
+        '503': { description: Не удалось отправить письмо. }
+  /api/v2/auth/settings:
+    get:
+      tags: [Auth]
+      operationId: authSettings
+      summary: Получить режим аутентификации для GUI
+      security: []
+      responses:
+        '200':
+          description: Активен ли второй фактор и запрет смены email.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [email_2fa]
+                properties:
+                  email_2fa: { type: boolean }
+  /api/v2/sessions/verify:
+    post:
+      tags: [Auth]
+      operationId: verifyEmailCode
+      summary: Подтвердить код входа или восстановления
+      description: Только AUTH_MODE=lab5. Код действует 5 минут, одноразовый, до 5 ошибок. В ответе JWT или разрешение password_change_required без доступа к защищённому API.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [challenge_id, code]
+              properties:
+                challenge_id: { type: string, format: uuid }
+                code: { type: string, pattern: '^[0-9]{6}$' }
+      responses:
+        '200':
+          description: Вход завершён или требуется установка нового пароля.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AuthResult' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '423': { description: Вход заблокирован; необходимо восстановление. }
+  /api/v2/password-recovery:
+    post:
+      tags: [Auth]
+      operationId: recoverPassword
+      summary: Запросить код восстановления после блокировки
+      description: Только AUTH_MODE=lab5. Для неизвестного логина возвращается такой же ответ. Интервал запросов 60 секунд, максимум 5 писем за 15 минут на пользователя и назначение кода.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [login]
+              properties:
+                login: { type: string }
+      responses:
+        '200':
+          description: Если пользователь существует, отправлено письмо.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AuthResult' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '429': { description: Слишком частые запросы писем. }
+        '503': { description: Почтовый сервер недоступен. }
+  /api/v2/password-change:
+    post:
+      tags: [Auth]
+      operationId: completePasswordChange
+      summary: Установить новый пароль после подтверждения почты
+      description: Только AUTH_MODE=lab5. Принимает одноразовое разрешение password_change_required на 5 минут. Снимает блокировку и отзывает все прежние сеансы; далее требуется новый двухфакторный вход.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [challenge_id, password]
+              properties:
+                challenge_id: { type: string, format: uuid }
+                password: { type: string, minLength: 8, maxLength: 128 }
+      responses:
+        '204': { description: Пароль обновлён; войдите заново. }
         '400': { $ref: '#/components/responses/BadRequest' }
         '401': { $ref: '#/components/responses/Unauthorized' }
   /api/v2/users/me:
@@ -764,10 +858,20 @@ components:
         password: { type: string, minLength: 1, writeOnly: true }
     AuthResult:
       type: object
-      required: [token, user]
+      description: В legacy-режиме token и user; в lab5 регистрация возвращает user и next=login_required, первый шаг входа — challenge_id и next=code_required, восстановление/просрочка — challenge_id и next=password_change_required.
+      oneOf:
+        - required: [token, user]
+        - required: [next, user]
+          properties:
+            next: { const: login_required }
+        - required: [next, challenge_id]
+          properties:
+            next: { enum: [code_required, password_change_required] }
       properties:
-        token: { type: string, minLength: 1, description: Bearer-токен JWT. }
+        token: { type: string, minLength: 1, description: Bearer-токен JWT только после второго фактора в режиме lab5. }
         user: { $ref: '#/components/schemas/Profile' }
+        challenge_id: { type: string, format: uuid }
+        next: { type: string, enum: [login_required, code_required, password_change_required] }
     Profile:
       type: object
       required: [id, login, email, age, weight, is_pregnant, is_driver, allergies, illnesses]

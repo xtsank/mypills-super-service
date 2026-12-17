@@ -41,6 +41,7 @@ func (app *App) provideMiddleware() {
 
 func (app *App) provideRepo() {
 	do.Provide(app.i, pgRepo.NewPostgresUserRepository)
+	do.Provide(app.i, pgRepo.NewAuthFlowStore)
 	do.Provide(app.i, pgRepo.NewPostgresMedicineRepository)
 	do.Provide(app.i, pgRepo.NewPostgresMedicineCatalogRepository)
 	do.Provide(app.i, pgRepo.NewPostgresLegacyCabinetItemRepository)
@@ -123,7 +124,7 @@ func (app *App) initSwagger() {
     layout: "StandaloneLayout",
     responseInterceptor: function (response) {
       if (response.status === 200 && response.url &&
-          new URL(response.url, window.location.origin).pathname === %q) {
+          [%q, %q].includes(new URL(response.url, window.location.origin).pathname)) {
         try {
           const body = response.body || JSON.parse(response.text || "{}");
           if (typeof body.token === "string") {
@@ -136,7 +137,7 @@ func (app *App) initSwagger() {
       return response;
     }
   });
-};`, prefix+"/api/spec/v2.yaml", prefix+"/api/v2/sessions")))
+};`, prefix+"/api/spec/v2.yaml", prefix+"/api/v2/sessions", prefix+"/api/v2/sessions/verify")))
 			return
 		}
 		v2Files.ServeHTTP(c.Writer, c.Request)

@@ -3,10 +3,7 @@
 package e2e_test
 
 import (
-	"bytes"
-	"encoding/json"
 	"fmt"
-	"io"
 	"net/http"
 	"net/url"
 	"os"
@@ -108,34 +105,4 @@ func TestE2E_DriverGetsSafeMedicineFromCabinet(t *testing.T) {
 		})
 	}, allure.WithEpic("MyPills"), allure.WithFeature("E2E"), allure.WithStory("Medicine recommendation"),
 		allure.WithParentSuite("MyPills"), allure.WithSuite("E2E"), allure.WithSubSuite("HTTP API"))
-}
-
-func postJSON(t *testing.T, client *http.Client, endpoint, token string, body any, status int, result any) {
-	t.Helper()
-	requestJSON(t, client, http.MethodPost, endpoint, token, body, status, result)
-}
-
-func requestJSON(t *testing.T, client *http.Client, method, endpoint, token string, body any, status int, result any) {
-	t.Helper()
-	var reader io.Reader
-	if body != nil {
-		encoded, err := json.Marshal(body)
-		require.NoError(t, err)
-		reader = bytes.NewReader(encoded)
-	}
-	req, err := http.NewRequest(method, endpoint, reader)
-	require.NoError(t, err)
-	if body != nil {
-		req.Header.Set("Content-Type", "application/json")
-	}
-	if token != "" {
-		req.Header.Set("Authorization", "Bearer "+token)
-	}
-	resp, err := client.Do(req)
-	require.NoError(t, err)
-	defer resp.Body.Close()
-	payload, err := io.ReadAll(resp.Body)
-	require.NoError(t, err)
-	require.Equalf(t, status, resp.StatusCode, "%s %s: %s", method, endpoint, payload)
-	require.NoError(t, json.Unmarshal(payload, result), "response: %s", payload)
 }

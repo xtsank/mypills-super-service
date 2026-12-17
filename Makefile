@@ -224,3 +224,32 @@ lab4-clean:
 lab4-test:
 	@python3 -m unittest discover -s scripts/lab4lib/tests -v
 	@node --test lab4/tests/*.test.js
+
+.PHONY: testing-lab5-check testing-lab5-up testing-lab5-gui testing-lab5-test testing-lab5-report testing-lab5-down testing-lab5-clean
+# Distinct names: lab5-* belongs to WebLab5, testing-lab5-* to authentication BDD.
+testing-lab5-check:
+	@python3 scripts/testing-lab5.py check
+testing-lab5-up:
+	@python3 scripts/testing-lab5.py up
+testing-lab5-gui:
+	@python3 scripts/testing-lab5.py gui
+testing-lab5-test:
+	@python3 scripts/testing-lab5.py test
+testing-lab5-report:
+	@python3 scripts/testing-lab5.py report
+testing-lab5-down:
+	@python3 scripts/testing-lab5.py down
+testing-lab5-clean:
+	@python3 scripts/testing-lab5.py clean
+.PHONY: testing-lab5-local-check
+testing-lab5-local-check:
+	@python3 scripts/check-testing-lab5.py
+
+.PHONY: test-auth-integration-skipped test-auth-e2e-skipped
+test-auth-integration-skipped:
+	@mkdir -p "$(ALLURE_RESULTS_DIR)"
+	LAB5_SKIP_REASON="Предыдущий этап тестирования завершился ошибкой" ALLURE_RESULTS_DIR="$(ALLURE_RESULTS_DIR)" go test -tags=lab5integration -v -count=1 ./src/cmd/app
+
+test-auth-e2e-skipped:
+	@mkdir -p "$(ALLURE_RESULTS_DIR)"
+	LAB5_SKIP_REASON="Предыдущий этап тестирования завершился ошибкой" ALLURE_RESULTS_DIR="$(ALLURE_RESULTS_DIR)" go test -tags=lab5 -v -count=1 ./src/internal/e2e
