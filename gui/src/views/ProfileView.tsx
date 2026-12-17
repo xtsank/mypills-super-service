@@ -21,6 +21,7 @@ export function ProfileView() {
           <input
             type="email"
             value={p.email}
+            disabled={vm.emailLocked}
             onChange={(e) => change("email", e.target.value)}
           />
         </label>

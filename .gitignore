@@ -48,3 +48,9 @@ venv/
 .mypy_cache/
 .ruff_cache/
 *.pprof
+
+# Isolated authentication BDD reports
+/allure-results-lab5/
+/allure-report-lab5/
+
+/allure-results-lab5-local/

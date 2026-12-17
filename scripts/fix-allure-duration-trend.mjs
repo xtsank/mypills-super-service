@@ -1,20 +1,26 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 
-function correctDurationTrend(history, runTrend, durationTrend) {
+export function correctDurationTrend(history, runTrend, durationTrend) {
   if (runTrend.length !== durationTrend.length) {
     throw new Error('Allure trend files have different run counts');
   }
 
-  const tests = Object.values(history)
-    .flatMap(({ items }) => items.map(({ time }) => time))
-    .sort((left, right) => right.start - left.start);
+  const items = Object.values(history).flatMap(({ items }) => items)
+    .sort((left, right) => right.time.start - left.time.start);
+  const reportKey = value => value?.split('#')[0].replace(/\/$/, '');
   let offset = 0;
   let corrected = 0;
 
   const result = durationTrend.map((entry, index) => {
     const count = runTrend[index].data.total;
-    const runTests = tests.slice(offset, offset + count);
+    // Push and PR runs can overlap. Timestamp sorting alone mixes their tests;
+    // executor.reportUrl provides the actual CI run identity.
+    const runItems = entry.reportUrl
+      ? items.filter(item => reportKey(item.reportUrl) === reportKey(entry.reportUrl))
+      : items.slice(offset, offset + count);
+    const runTests = runItems.map(item => item.time);
     offset += count;
     if (runTests.length !== count || count === 0) {
       throw new Error(`Cannot recover Allure run ${index}: missing test history`);
@@ -78,11 +84,14 @@ function correctSingleFile(path) {
   console.log(`Allure single-file duration trend: ${totalCorrected} values corrected`);
 }
 
-const [mode, path] = process.argv.slice(2);
-if (mode === 'history' && path) correctDirectory(path);
-else if (mode === 'report' && path) correctReport(path);
-else if (mode === 'single-file' && path) correctSingleFile(path);
-else {
-  console.error('Usage: node scripts/fix-allure-duration-trend.mjs {history DIRECTORY|report DIRECTORY|single-file HTML_FILE}');
-  process.exitCode = 2;
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  const [mode, path] = process.argv.slice(2);
+  if (mode === 'history' && path) correctDirectory(path);
+  else if (mode === 'report' && path) correctReport(path);
+  else if (mode === 'single-file' && path) correctSingleFile(path);
+  else {
+    console.error('Usage: node scripts/fix-allure-duration-trend.mjs {history DIRECTORY|report DIRECTORY|single-file HTML_FILE}');
+    process.exitCode = 2;
+  }
+
 }

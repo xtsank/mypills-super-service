@@ -11,9 +11,12 @@ import (
 
 	"github.com/joho/godotenv"
 	"github.com/samber/do/v2"
+	"github.com/xtsank/mypills-super-service/src/internal/authflow"
 )
 
 type Config struct {
+	AuthMode   string
+	Mail       authflow.SMTP
 	DBUser     string
 	DBPassword string
 	DBName     string
@@ -57,6 +60,19 @@ func NewConfig(i do.Injector) (*Config, error) {
 		logFile = "logs/app.log"
 	}
 
+	authMode := os.Getenv("AUTH_MODE")
+	if authMode != "" && authMode != "legacy" && authMode != "lab5" {
+		return nil, fmt.Errorf("AUTH_MODE must be legacy or lab5")
+	}
+	mail := authflow.SMTP{Host: os.Getenv("SMTP_HOST"), Port: os.Getenv("SMTP_PORT"), Username: os.Getenv("SMTP_USERNAME"), Password: os.Getenv("SMTP_PASSWORD"), From: os.Getenv("SMTP_FROM")}
+	if authMode == "lab5" {
+		if os.Getenv("SECRET_KEY") == "" {
+			return nil, fmt.Errorf("SECRET_KEY is required for AUTH_MODE=lab5")
+		}
+		if err := mail.Validate(); err != nil {
+			return nil, err
+		}
+	}
 	mode := os.Getenv("APP_MODE")
 	if mode != "" && mode != "read_write" && mode != "read_only" {
 		return nil, fmt.Errorf("invalid APP_MODE %q: expected read_write or read_only", mode)
@@ -68,6 +84,7 @@ func NewConfig(i do.Injector) (*Config, error) {
 	}
 
 	return &Config{
+		AuthMode: authMode, Mail: mail,
 		DBUser:        os.Getenv("DB_USER"),
 		DBPassword:    os.Getenv("DB_PASSWORD"),
 		DBName:        os.Getenv("DB_NAME"),

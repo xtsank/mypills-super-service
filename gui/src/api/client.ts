@@ -264,3 +264,16 @@ export function normalizeError(error: unknown): AppError {
     message: error instanceof Error ? error.message : "Неожиданная ошибка"
   };
 }
+
+export function authSettings(): Promise<{ email_2fa: boolean }> {
+  return request(`${API_PREFIX}/auth/settings`);
+}
+export function verifyCode(challenge_id: string, code: string): Promise<AuthResDto> {
+  return request(`${API_PREFIX}/sessions/verify`, {method: "POST", body: JSON.stringify({challenge_id, code})});
+}
+export function recoverPassword(login: string): Promise<AuthResDto> {
+  return request(`${API_PREFIX}/password-recovery`, {method: "POST", body: JSON.stringify({login})});
+}
+export function changePassword(challenge_id: string, password: string): Promise<void> {
+  return request(`${API_PREFIX}/password-change`, {method: "POST", body: JSON.stringify({challenge_id, password})});
+}
