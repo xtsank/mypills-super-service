@@ -163,7 +163,7 @@ install-allure:
 allure-generate:
 	@test -d "$(ALLURE_RESULTS_DIR)" || { echo "Результаты Allure не найдены: сначала выполните тесты"; exit 1; }
 	@printf 'Go=%s\nOS=%s\nArchitecture=%s\n' "$$(go env GOVERSION)" "$$(go env GOOS)" "$$(go env GOARCH)" > "$(ALLURE_RESULTS_DIR)/environment.properties"
-	@printf '%s\n' '{"name":"go test","buildName":"MyPills tests"}' > "$(ALLURE_RESULTS_DIR)/executor.json"
+	@test -f "$(ALLURE_RESULTS_DIR)/executor.json" || printf '%s\n' '{"name":"go test","buildName":"MyPills tests"}' > "$(ALLURE_RESULTS_DIR)/executor.json"
 	@if test -d "$(ALLURE_HISTORY_DIR)"; then node scripts/fix-allure-duration-trend.mjs history "$(ALLURE_HISTORY_DIR)" && cp -a "$(ALLURE_HISTORY_DIR)" "$(ALLURE_RESULTS_DIR)/history"; fi
 	$(ALLURE_CLI) generate "$(ALLURE_RESULTS_DIR)" --clean --output "$(ALLURE_REPORT_DIR)" --lang ru --name "MyPills tests"
 	@node scripts/fix-allure-duration-trend.mjs report "$(ALLURE_REPORT_DIR)"

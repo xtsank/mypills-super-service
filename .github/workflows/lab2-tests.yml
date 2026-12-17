@@ -16,7 +16,7 @@ env:
   LAB5_AUTH_ENABLED: ${{ github.ref_name == 'lab5-testing' || github.head_ref == 'lab5-testing' }}
 
 concurrency:
-  group: allure-history-ci-${{ github.repository }}-${{ github.ref_name }}
+  group: allure-history-ci-${{ github.repository }}
   queue: max
   cancel-in-progress: false
 
@@ -157,112 +157,34 @@ jobs:
       actions: write
     steps:
       - uses: actions/checkout@v6
+      - name: Verify cumulative history regression checks
+        run: |
+          node scripts/tests/ci-allure-history.test.cjs
+          node scripts/tests/allure-duration-trend.test.mjs
+          python3 -m unittest discover -s scripts/tests -p 'test_ci_allure_history.py'
       - name: Collect test results
         uses: actions/download-artifact@v7
         with:
           pattern: stage-results-*
           path: allure-results
           merge-multiple: true
-      - name: Find history from the previous run on this branch
+      - name: Find cumulative history across CI branches
         id: previous_history
         uses: actions/github-script@v8
         with:
           script: |
-            const owner = context.repo.owner;
-            const repo = context.repo.repo;
-            const branch = context.payload.pull_request?.head.ref ?? context.ref.replace(/^refs\/heads\//, '');
-            const sourceRepo = context.payload.pull_request?.head.repo.full_name ?? `${owner}/${repo}`;
-            const { data } = await github.rest.actions.listWorkflowRuns({
-              owner, repo, workflow_id: 'lab2-tests.yml', branch,
-              status: 'completed', per_page: 100
-            });
-            for (const run of data.workflow_runs) {
-              if (run.id === context.runId || run.head_repository?.full_name !== sourceRepo) continue;
-              const { data: result } = await github.rest.actions.listWorkflowRunArtifacts({
-                owner, repo, run_id: run.id, per_page: 100
-              });
-              if (result.artifacts.some(artifact => artifact.name === 'allure-history-ci' && !artifact.expired)) {
-                core.setOutput('run_id', String(run.id));
-                core.info(`Using Allure history from run ${run.id}`);
-                break;
-              }
-            }
-      - name: Restore Allure history
-        if: ${{ steps.previous_history.outputs.run_id != '' }}
-        uses: actions/download-artifact@v7
-        with:
-          name: allure-history-ci
-          path: allure-history-v2
-          run-id: ${{ steps.previous_history.outputs.run_id }}
-          github-token: ${{ github.token }}
-      - name: Check whether older CI history needs restoration
-        id: legacy_check
-        run: |
-          if [ "$GITHUB_REF" = refs/heads/lab2-testing ] && [ ! -f allure-history-v2/ci-history-restored.txt ]; then
-            echo 'needed=true' >> "$GITHUB_OUTPUT"
-          else
-            echo 'needed=false' >> "$GITHUB_OUTPUT"
-          fi
-      - name: Find older CI reports
-        id: legacy_runs
-        if: ${{ steps.legacy_check.outputs.needed == 'true' }}
+            const { findHistorySources } = require(`${process.env.GITHUB_WORKSPACE}/scripts/ci-allure-history.cjs`);
+            const sources = await findHistorySources({ github, context });
+            core.setOutput('sources', JSON.stringify(sources));
+            core.info(`Found ${sources.length} saved CI histories`);
+      - name: Restore cumulative Allure history
         uses: actions/github-script@v8
+        env:
+          ALLURE_HISTORY_SOURCES: ${{ steps.previous_history.outputs.sources }}
         with:
           script: |
-            const expected = new Map([[4, 'ea2f327'], [5, '6249038'], [6, 'f3b6c1c']]);
-            const { owner, repo } = context.repo;
-            const branch = context.ref.replace(/^refs\/heads\//, '');
-            const { data } = await github.rest.actions.listWorkflowRuns({
-              owner, repo, workflow_id: 'lab2-tests.yml', branch,
-              status: 'completed', per_page: 100
-            });
-            const restored = [];
-            for (const run of data.workflow_runs) {
-              const commit = expected.get(run.run_number);
-              if (!commit || !run.head_sha.startsWith(commit)) continue;
-              const { data: artifacts } = await github.rest.actions.listWorkflowRunArtifacts({
-                owner, repo, run_id: run.id, per_page: 100
-              });
-              if (!artifacts.artifacts.some(item => item.name === 'allure-history' && !item.expired)) {
-                throw new Error(`Allure history artifact is unavailable for CI run #${run.run_number}`);
-              }
-              core.setOutput(`run_${run.run_number}`, String(run.id));
-              restored.push({ number: run.run_number, start: run.created_at, end: run.updated_at });
-            }
-            if (restored.length !== expected.size) {
-              throw new Error(`Found ${restored.length} of ${expected.size} older CI history artifacts`);
-            }
-            core.setOutput('windows', JSON.stringify(restored));
-      - name: Download CI history from run 4
-        if: ${{ steps.legacy_check.outputs.needed == 'true' }}
-        uses: actions/download-artifact@v7
-        with:
-          name: allure-history
-          path: ${{ runner.temp }}/ci-legacy/4
-          run-id: ${{ steps.legacy_runs.outputs.run_4 }}
-          github-token: ${{ github.token }}
-      - name: Download CI history from run 5
-        if: ${{ steps.legacy_check.outputs.needed == 'true' }}
-        uses: actions/download-artifact@v7
-        with:
-          name: allure-history
-          path: ${{ runner.temp }}/ci-legacy/5
-          run-id: ${{ steps.legacy_runs.outputs.run_5 }}
-          github-token: ${{ github.token }}
-      - name: Download CI history from run 6
-        if: ${{ steps.legacy_check.outputs.needed == 'true' }}
-        uses: actions/download-artifact@v7
-        with:
-          name: allure-history
-          path: ${{ runner.temp }}/ci-legacy/6
-          run-id: ${{ steps.legacy_runs.outputs.run_6 }}
-          github-token: ${{ github.token }}
-      - name: Restore older CI runs without local results
-        if: ${{ steps.legacy_check.outputs.needed == 'true' }}
-        env:
-          LEGACY_ROOT: ${{ runner.temp }}/ci-legacy
-          LEGACY_RUNS: ${{ steps.legacy_runs.outputs.windows }}
-        run: python3 scripts/restore-ci-allure-history.py
+            const { restoreHistory } = require(`${process.env.GITHUB_WORKSPACE}/scripts/ci-allure-history.cjs`);
+            await restoreHistory({ github, context, core, sources: JSON.parse(process.env.ALLURE_HISTORY_SOURCES) });
       - name: Generate Allure report
         env:
           UNIT_RESULT: ${{ needs.unit.result }}
