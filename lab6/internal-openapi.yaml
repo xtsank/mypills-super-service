@@ -1,0 +1,146 @@
+openapi: 3.1.0
+info:
+  title: MyPills internal read API
+  version: 1.0.0
+  description: Private service-to-service interface; unavailable through the public gateway.
+servers:
+  - url: http://users:8081
+    description: users service for profiles
+  - url: http://catalog:8081
+    description: catalog service for medicines and dictionaries
+security:
+  - InternalToken: []
+paths:
+  /internal/v1/profiles/{id}:
+    get:
+      operationId: getInternalProfile
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200':
+          description: Profile fields required by recommendations; no credentials or email.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Profile' }
+        '400': { description: Invalid UUID. }
+        '401': { description: Invalid or absent internal token. }
+        '404': { description: Profile not found. }
+        '503': { description: Profile store unavailable. }
+  /internal/v1/medicines:
+    get:
+      operationId: getMedicinesByIllness
+      parameters:
+        - { name: illness_id, in: query, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200':
+          description: Medicines indicated for the illness.
+          content:
+            application/json:
+              schema: { type: array, items: { $ref: '#/components/schemas/Medicine' } }
+        '400': { description: Invalid UUID. }
+        '401': { description: Invalid or absent internal token. }
+        '503': { description: Catalog store unavailable. }
+  /internal/v1/medicines/batch:
+    get:
+      operationId: getMedicineBatch
+      parameters:
+        - name: id
+          in: query
+          required: true
+          style: form
+          explode: true
+          schema: { type: array, minItems: 1, maxItems: 100, items: { type: string, format: uuid } }
+      responses:
+        '200':
+          description: One medicine per requested ID, in request order.
+          content:
+            application/json:
+              schema: { type: array, items: { $ref: '#/components/schemas/Medicine' } }
+        '400': { description: Invalid UUID or batch size. }
+        '401': { description: Invalid or absent internal token. }
+        '404': { description: At least one requested medicine was not found. }
+        '503': { description: Catalog store unavailable. }
+  /internal/v1/units:
+    get:
+      operationId: getInternalUnits
+      responses:
+        '200': { $ref: '#/components/responses/Dictionary' }
+        '401': { description: Invalid or absent internal token. }
+        '503': { description: Catalog store unavailable. }
+  /internal/v1/illnesses:
+    get:
+      operationId: getInternalIllnesses
+      responses:
+        '200': { $ref: '#/components/responses/Dictionary' }
+        '401': { description: Invalid or absent internal token. }
+        '503': { description: Catalog store unavailable. }
+  /internal/v1/substances:
+    get:
+      operationId: getInternalSubstances
+      responses:
+        '200': { $ref: '#/components/responses/Dictionary' }
+        '401': { description: Invalid or absent internal token. }
+        '503': { description: Catalog store unavailable. }
+components:
+  securitySchemes:
+    InternalToken: { type: apiKey, in: header, name: X-Internal-Token }
+  responses:
+    Dictionary:
+      description: Dictionary items.
+      content:
+        application/json:
+          schema:
+            type: array
+            items:
+              type: object
+              required: [ID, Name]
+              properties:
+                ID: { type: string, format: uuid }
+                Name: { type: string }
+  schemas:
+    Profile:
+      type: object
+      required: [id, weight, age, is_pregnant, is_driver, illnesses, allergies]
+      properties:
+        id: { type: string, format: uuid }
+        weight: { type: integer }
+        age: { type: integer }
+        is_pregnant: { type: boolean }
+        is_driver: { type: boolean }
+        illnesses: { type: [array, 'null'], items: { type: string, format: uuid } }
+        allergies: { type: [array, 'null'], items: { type: string, format: uuid } }
+    Medicine:
+      type: object
+      required: [ID, Name, ExpireTime, IsPrescription, MethodOfApplication, EffectOnPregnant, EffectOnDriver, Form, Unit, Recommendation, Contraindications, Substances, Dosages]
+      properties:
+        ID: { type: string, format: uuid }
+        Name: { type: string }
+        ExpireTime: { type: integer }
+        IsPrescription: { type: boolean }
+        MethodOfApplication: { type: string }
+        EffectOnPregnant: { type: boolean }
+        EffectOnDriver: { type: boolean }
+        Form: { type: string, format: uuid }
+        Unit: { type: string, format: uuid }
+        Recommendation: { type: [array, 'null'], items: { type: string, format: uuid } }
+        Contraindications: { type: [array, 'null'], items: { type: string, format: uuid } }
+        Substances:
+          type: [array, 'null']
+          items:
+            type: object
+            required: [ID, Concentration]
+            properties:
+              ID: { type: string, format: uuid }
+              Concentration: { type: number }
+        Dosages:
+          type: [array, 'null']
+          items:
+            type: object
+            required: [ID, ValueFrom, ValueTo, Type, DosageValue, NumberOfDosesPerDay]
+            properties:
+              ID: { type: string, format: uuid }
+              ValueFrom: { type: integer }
+              ValueTo: { type: integer }
+              Type: { enum: [weight, age] }
+              DosageValue: { type: number }
+              NumberOfDosesPerDay: { type: integer }

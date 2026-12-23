@@ -35,9 +35,6 @@ func TestE2E_PlannedPasswordChange(t *testing.T) {
 	runAuthScenario(t, "@rotation", "Плановая смена пароля")
 }
 
-// One Go test and one Allure result per Gherkin scenario, as in the older E2E.
-// Godog runs with concurrency=1 and without child testing.T subtests, so require
-// and deferred cleanup execute in this test's own goroutine.
 func runAuthScenario(t *testing.T, tag, name string) {
 	t.Helper()
 	allure.Wrap(t, func(a *allure.Context) {

@@ -8,6 +8,7 @@
 - [WebLab №4: таблица маршрутов, доступ к Adminer и проверки](docs/web/lab4-routing.md).
 - [WebLab №5: primary/replica и экземпляры API](docs/web/lab5-infrastructure.md).
 - [WebLab №5: отчёт и результаты нагрузочного эксперимента](docs/web/lab5-report.md).
+- [WebLab №6: сервисы, запуск и проверки](docs/web/lab6.md).
 - [Ревью и проверка работы с ИИ](AI_REVIEW.md).
 
 ## Запуск стенда WebLab №4

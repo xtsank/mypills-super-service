@@ -15,6 +15,7 @@ import (
 	"github.com/joho/godotenv"
 	"github.com/samber/do/v2"
 	apperrors "github.com/xtsank/mypills-super-service/src/internal/errors"
+	"go.opentelemetry.io/otel/trace"
 )
 
 func NewLogger(i do.Injector) (*slog.Logger, error) {
@@ -93,6 +94,9 @@ func Logger(i do.Injector) gin.HandlerFunc {
 			slog.String("method", c.Request.Method),
 			slog.String("path", c.Request.URL.Path),
 		)
+		if span := trace.SpanContextFromContext(c.Request.Context()); span.IsValid() {
+			requestLogger = requestLogger.With(slog.String("trace_id", span.TraceID().String()))
+		}
 
 		if baseLogger.Enabled(c.Request.Context(), slog.LevelDebug) {
 			requestLogger = requestLogger.With(
@@ -143,7 +147,6 @@ func Logger(i do.Injector) gin.HandlerFunc {
 			)
 		}
 
- 		requestLogger.Error("request_failed")
+		requestLogger.Error("request_failed")
 	}
 }
-

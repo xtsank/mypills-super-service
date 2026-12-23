@@ -1,0 +1,1090 @@
+services:
+  users-db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: ${DB_USER}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD}
+      POSTGRES_DB: users
+    command:
+    - postgres
+    - -c
+    - wal_level=replica
+    - -c
+    - max_wal_senders=10
+    - -c
+    - max_replication_slots=10
+    - -c
+    - hba_file=/etc/postgresql/lab5-pg_hba.conf
+    volumes:
+    - users-data:/var/lib/postgresql/data
+    - ./lab6/db/users.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro
+    - ./lab5/primary-pg_hba.conf:/etc/postgresql/lab5-pg_hba.conf:ro
+    healthcheck:
+      test:
+      - CMD-SHELL
+      - pg_isready -h 127.0.0.1 -U "$$POSTGRES_USER" -d "$$POSTGRES_DB"
+      interval: 3s
+      timeout: 3s
+      retries: 30
+  users-db-bootstrap:
+    image: postgres:16-alpine
+    depends_on:
+      users-db:
+        condition: service_healthy
+    environment:
+      PGHOST: users-db
+      PGUSER: ${DB_USER}
+      PGPASSWORD: ${DB_PASSWORD}
+      PGDATABASE: users
+      LAB5_MONITOR_PASSWORD: ${LAB5_MONITOR_PASSWORD:?Set LAB5_MONITOR_PASSWORD}
+      LAB5_READ_PASSWORD: ${LAB5_READ_PASSWORD:?Set LAB5_READ_PASSWORD}
+      LAB5_REPLICATION_PASSWORD: ${LAB5_REPLICATION_PASSWORD:?Set LAB5_REPLICATION_PASSWORD}
+    volumes:
+    - ./lab5/bootstrap.sql:/lab5/bootstrap.sql:ro
+    entrypoint:
+    - sh
+    - -ec
+    - exec psql -X -v ON_ERROR_STOP=1 -v db_user="$$PGUSER" -v db_name="$$PGDATABASE"
+      -v read_password="$$LAB5_READ_PASSWORD" -v replication_password="$$LAB5_REPLICATION_PASSWORD"
+      -f /lab5/bootstrap.sql
+  users-db-replica:
+    image: postgres:16-alpine
+    depends_on:
+      users-db-bootstrap:
+        condition: service_completed_successfully
+    environment:
+      PGDATA: /var/lib/postgresql/data/pgdata
+      POSTGRES_USER: ${DB_USER}
+      POSTGRES_PASSWORD: ${DB_PASSWORD}
+      POSTGRES_DB: users
+      PRIMARY_HOST: users-db
+      REPLICATION_USER: lab5_replication
+      PGPASSWORD: ${LAB5_REPLICATION_PASSWORD}
+    volumes:
+    - users-replica-data:/var/lib/postgresql/data
+    - ./lab5/replica-entrypoint.sh:/lab5/replica-entrypoint.sh:ro
+    entrypoint:
+    - sh
+    - /lab5/replica-entrypoint.sh
+    healthcheck:
+      test:
+      - CMD-SHELL
+      - pg_isready -h 127.0.0.1 -U "$$POSTGRES_USER" -d "$$POSTGRES_DB" && test "$$(psql
+        -h 127.0.0.1 -U "$$POSTGRES_USER" -d "$$POSTGRES_DB" -Atqc 'SHOW transaction_read_only')"
+        = on
+      interval: 3s
+      timeout: 3s
+      retries: 30
+  users-normal-writer:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: mypills-lab6-app:local
+    depends_on:
+      users-db-bootstrap:
+        condition: service_completed_successfully
+    environment:
+      SERVICE_ROLE: users
+      APP_MODE: read_write
+      DB_USER: ${DB_USER}
+      DB_PASSWORD: ${DB_PASSWORD}
+      DB_NAME: users
+      DB_HOST: users-db
+      DB_PORT: '5432'
+      SECRET_KEY: ${SECRET_KEY:?Set SECRET_KEY}
+      INTERNAL_SERVICE_TOKEN: ${LAB6_INTERNAL_TOKEN:?Set LAB6_INTERNAL_TOKEN}
+      SERVER_PORT: '8081'
+      LOG_FILE: /var/log/mypills/users-normal-writer.jsonl
+      DB_MAX_OPEN_CONNS: '6'
+      DB_MAX_IDLE_CONNS: '6'
+      USERS_SERVICE_URL: http://gateway:8080/users-normal-read
+      CATALOG_SERVICE_URL: http://gateway:8080/catalog-normal-read
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://tempo:4318
+    healthcheck:
+      test:
+      - CMD-SHELL
+      - wget -q -O /dev/null http://127.0.0.1:8081/ready
+      interval: 3s
+      timeout: 3s
+      retries: 30
+    volumes:
+    - lab6-logs:/var/log/mypills
+    command:
+    - /root/mypills-users
+  users-normal-read-1:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: mypills-lab6-app:local
+    depends_on:
+      users-db-bootstrap:
+        condition: service_completed_successfully
+    environment:
+      SERVICE_ROLE: users
+      APP_MODE: read_only
+      DB_USER: lab5_reader
+      DB_PASSWORD: ${LAB5_READ_PASSWORD}
+      DB_NAME: users
+      DB_HOST: users-db
+      DB_PORT: '5432'
+      SECRET_KEY: ${SECRET_KEY:?Set SECRET_KEY}
+      INTERNAL_SERVICE_TOKEN: ${LAB6_INTERNAL_TOKEN:?Set LAB6_INTERNAL_TOKEN}
+      SERVER_PORT: '8081'
+      LOG_FILE: /var/log/mypills/users-normal-read-1.jsonl
+      DB_MAX_OPEN_CONNS: '6'
+      DB_MAX_IDLE_CONNS: '6'
+      USERS_SERVICE_URL: http://gateway:8080/users-normal-read
+      CATALOG_SERVICE_URL: http://gateway:8080/catalog-normal-read
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://tempo:4318
+    healthcheck:
+      test:
+      - CMD-SHELL
+      - wget -q -O /dev/null http://127.0.0.1:8081/ready
+      interval: 3s
+      timeout: 3s
+      retries: 30
+    volumes:
+    - lab6-logs:/var/log/mypills
+    command:
+    - /root/mypills-users
+  users-normal-read-2:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: mypills-lab6-app:local
+    depends_on:
+      users-db-bootstrap:
+        condition: service_completed_successfully
+    environment:
+      SERVICE_ROLE: users
+      APP_MODE: read_only
+      DB_USER: lab5_reader
+      DB_PASSWORD: ${LAB5_READ_PASSWORD}
+      DB_NAME: users
+      DB_HOST: users-db
+      DB_PORT: '5432'
+      SECRET_KEY: ${SECRET_KEY:?Set SECRET_KEY}
+      INTERNAL_SERVICE_TOKEN: ${LAB6_INTERNAL_TOKEN:?Set LAB6_INTERNAL_TOKEN}
+      SERVER_PORT: '8081'
+      LOG_FILE: /var/log/mypills/users-normal-read-2.jsonl
+      DB_MAX_OPEN_CONNS: '6'
+      DB_MAX_IDLE_CONNS: '6'
+      USERS_SERVICE_URL: http://gateway:8080/users-normal-read
+      CATALOG_SERVICE_URL: http://gateway:8080/catalog-normal-read
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://tempo:4318
+    healthcheck:
+      test:
+      - CMD-SHELL
+      - wget -q -O /dev/null http://127.0.0.1:8081/ready
+      interval: 3s
+      timeout: 3s
+      retries: 30
+    volumes:
+    - lab6-logs:/var/log/mypills
+    command:
+    - /root/mypills-users
+  users-mirror-writer:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: mypills-lab6-app:local
+    depends_on:
+      users-db-bootstrap:
+        condition: service_completed_successfully
+    environment:
+      SERVICE_ROLE: users
+      APP_MODE: read_write
+      DB_USER: ${DB_USER}
+      DB_PASSWORD: ${DB_PASSWORD}
+      DB_NAME: users
+      DB_HOST: users-db
+      DB_PORT: '5432'
+      SECRET_KEY: ${SECRET_KEY:?Set SECRET_KEY}
+      INTERNAL_SERVICE_TOKEN: ${LAB6_INTERNAL_TOKEN:?Set LAB6_INTERNAL_TOKEN}
+      SERVER_PORT: '8081'
+      LOG_FILE: /var/log/mypills/users-mirror-writer.jsonl
+      DB_MAX_OPEN_CONNS: '6'
+      DB_MAX_IDLE_CONNS: '6'
+      USERS_SERVICE_URL: http://gateway:8080/users-mirror-write
+      CATALOG_SERVICE_URL: http://gateway:8080/catalog-mirror-write
+      APP_URL_PREFIX: /mirror
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://tempo:4318
+    healthcheck:
+      test:
+      - CMD-SHELL
+      - wget -q -O /dev/null http://127.0.0.1:8081/ready
+      interval: 3s
+      timeout: 3s
+      retries: 30
+    volumes:
+    - lab6-logs:/var/log/mypills
+    command:
+    - /root/mypills-users
+  users-mirror-read-1:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: mypills-lab6-app:local
+    depends_on:
+      users-db-bootstrap:
+        condition: service_completed_successfully
+      users-db-replica:
+        condition: service_healthy
+    environment:
+      SERVICE_ROLE: users
+      APP_MODE: read_only
+      DB_USER: lab5_reader
+      DB_PASSWORD: ${LAB5_READ_PASSWORD}
+      DB_NAME: users
+      DB_HOST: users-db-replica
+      DB_PORT: '5432'
+      SECRET_KEY: ${SECRET_KEY:?Set SECRET_KEY}
+      INTERNAL_SERVICE_TOKEN: ${LAB6_INTERNAL_TOKEN:?Set LAB6_INTERNAL_TOKEN}
+      SERVER_PORT: '8081'
+      LOG_FILE: /var/log/mypills/users-mirror-read-1.jsonl
+      DB_MAX_OPEN_CONNS: '6'
+      DB_MAX_IDLE_CONNS: '6'
+      USERS_SERVICE_URL: http://gateway:8080/users-mirror-read
+      CATALOG_SERVICE_URL: http://gateway:8080/catalog-mirror-read
+      APP_URL_PREFIX: /mirror
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://tempo:4318
+    healthcheck:
+      test:
+      - CMD-SHELL
+      - wget -q -O /dev/null http://127.0.0.1:8081/ready
+      interval: 3s
+      timeout: 3s
+      retries: 30
+    volumes:
+    - lab6-logs:/var/log/mypills
+    command:
+    - /root/mypills-users
+  users-mirror-read-2:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: mypills-lab6-app:local
+    depends_on:
+      users-db-bootstrap:
+        condition: service_completed_successfully
+      users-db-replica:
+        condition: service_healthy
+    environment:
+      SERVICE_ROLE: users
+      APP_MODE: read_only
+      DB_USER: lab5_reader
+      DB_PASSWORD: ${LAB5_READ_PASSWORD}
+      DB_NAME: users
+      DB_HOST: users-db-replica
+      DB_PORT: '5432'
+      SECRET_KEY: ${SECRET_KEY:?Set SECRET_KEY}
+      INTERNAL_SERVICE_TOKEN: ${LAB6_INTERNAL_TOKEN:?Set LAB6_INTERNAL_TOKEN}
+      SERVER_PORT: '8081'
+      LOG_FILE: /var/log/mypills/users-mirror-read-2.jsonl
+      DB_MAX_OPEN_CONNS: '6'
+      DB_MAX_IDLE_CONNS: '6'
+      USERS_SERVICE_URL: http://gateway:8080/users-mirror-read
+      CATALOG_SERVICE_URL: http://gateway:8080/catalog-mirror-read
+      APP_URL_PREFIX: /mirror
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://tempo:4318
+    healthcheck:
+      test:
+      - CMD-SHELL
+      - wget -q -O /dev/null http://127.0.0.1:8081/ready
+      interval: 3s
+      timeout: 3s
+      retries: 30
+    volumes:
+    - lab6-logs:/var/log/mypills
+    command:
+    - /root/mypills-users
+  catalog-db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: ${DB_USER}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD}
+      POSTGRES_DB: catalog
+    command:
+    - postgres
+    - -c
+    - wal_level=replica
+    - -c
+    - max_wal_senders=10
+    - -c
+    - max_replication_slots=10
+    - -c
+    - hba_file=/etc/postgresql/lab5-pg_hba.conf
+    volumes:
+    - catalog-data:/var/lib/postgresql/data
+    - ./lab6/db/catalog.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro
+    - ./lab5/primary-pg_hba.conf:/etc/postgresql/lab5-pg_hba.conf:ro
+    - ./lab6/db/catalog-seed.sql:/docker-entrypoint-initdb.d/02-seed.sql:ro
+    healthcheck:
+      test:
+      - CMD-SHELL
+      - pg_isready -h 127.0.0.1 -U "$$POSTGRES_USER" -d "$$POSTGRES_DB"
+      interval: 3s
+      timeout: 3s
+      retries: 30
+  catalog-db-bootstrap:
+    image: postgres:16-alpine
+    depends_on:
+      catalog-db:
+        condition: service_healthy
+    environment:
+      PGHOST: catalog-db
+      PGUSER: ${DB_USER}
+      PGPASSWORD: ${DB_PASSWORD}
+      PGDATABASE: catalog
+      LAB5_MONITOR_PASSWORD: ${LAB5_MONITOR_PASSWORD:?Set LAB5_MONITOR_PASSWORD}
+      LAB5_READ_PASSWORD: ${LAB5_READ_PASSWORD:?Set LAB5_READ_PASSWORD}
+      LAB5_REPLICATION_PASSWORD: ${LAB5_REPLICATION_PASSWORD:?Set LAB5_REPLICATION_PASSWORD}
+    volumes:
+    - ./lab5/bootstrap.sql:/lab5/bootstrap.sql:ro
+    entrypoint:
+    - sh
+    - -ec
+    - exec psql -X -v ON_ERROR_STOP=1 -v db_user="$$PGUSER" -v db_name="$$PGDATABASE"
+      -v read_password="$$LAB5_READ_PASSWORD" -v replication_password="$$LAB5_REPLICATION_PASSWORD"
+      -f /lab5/bootstrap.sql
+  catalog-db-replica:
+    image: postgres:16-alpine
+    depends_on:
+      catalog-db-bootstrap:
+        condition: service_completed_successfully
+    environment:
+      PGDATA: /var/lib/postgresql/data/pgdata
+      POSTGRES_USER: ${DB_USER}
+      POSTGRES_PASSWORD: ${DB_PASSWORD}
+      POSTGRES_DB: catalog
+      PRIMARY_HOST: catalog-db
+      REPLICATION_USER: lab5_replication
+      PGPASSWORD: ${LAB5_REPLICATION_PASSWORD}
+    volumes:
+    - catalog-replica-data:/var/lib/postgresql/data
+    - ./lab5/replica-entrypoint.sh:/lab5/replica-entrypoint.sh:ro
+    entrypoint:
+    - sh
+    - /lab5/replica-entrypoint.sh
+    healthcheck:
+      test:
+      - CMD-SHELL
+      - pg_isready -h 127.0.0.1 -U "$$POSTGRES_USER" -d "$$POSTGRES_DB" && test "$$(psql
+        -h 127.0.0.1 -U "$$POSTGRES_USER" -d "$$POSTGRES_DB" -Atqc 'SHOW transaction_read_only')"
+        = on
+      interval: 3s
+      timeout: 3s
+      retries: 30
+  catalog-normal-writer:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: mypills-lab6-app:local
+    depends_on:
+      catalog-db-bootstrap:
+        condition: service_completed_successfully
+    environment:
+      SERVICE_ROLE: catalog
+      APP_MODE: read_write
+      DB_USER: ${DB_USER}
+      DB_PASSWORD: ${DB_PASSWORD}
+      DB_NAME: catalog
+      DB_HOST: catalog-db
+      DB_PORT: '5432'
+      SECRET_KEY: ${SECRET_KEY:?Set SECRET_KEY}
+      INTERNAL_SERVICE_TOKEN: ${LAB6_INTERNAL_TOKEN:?Set LAB6_INTERNAL_TOKEN}
+      SERVER_PORT: '8081'
+      LOG_FILE: /var/log/mypills/catalog-normal-writer.jsonl
+      DB_MAX_OPEN_CONNS: '6'
+      DB_MAX_IDLE_CONNS: '6'
+      USERS_SERVICE_URL: http://gateway:8080/users-normal-read
+      CATALOG_SERVICE_URL: http://gateway:8080/catalog-normal-read
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://tempo:4318
+    healthcheck:
+      test:
+      - CMD-SHELL
+      - wget -q -O /dev/null http://127.0.0.1:8081/ready
+      interval: 3s
+      timeout: 3s
+      retries: 30
+    volumes:
+    - lab6-logs:/var/log/mypills
+    command:
+    - /root/mypills-catalog
+  catalog-normal-read-1:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: mypills-lab6-app:local
+    depends_on:
+      catalog-db-bootstrap:
+        condition: service_completed_successfully
+    environment:
+      SERVICE_ROLE: catalog
+      APP_MODE: read_only
+      DB_USER: lab5_reader
+      DB_PASSWORD: ${LAB5_READ_PASSWORD}
+      DB_NAME: catalog
+      DB_HOST: catalog-db
+      DB_PORT: '5432'
+      SECRET_KEY: ${SECRET_KEY:?Set SECRET_KEY}
+      INTERNAL_SERVICE_TOKEN: ${LAB6_INTERNAL_TOKEN:?Set LAB6_INTERNAL_TOKEN}
+      SERVER_PORT: '8081'
+      LOG_FILE: /var/log/mypills/catalog-normal-read-1.jsonl
+      DB_MAX_OPEN_CONNS: '6'
+      DB_MAX_IDLE_CONNS: '6'
+      USERS_SERVICE_URL: http://gateway:8080/users-normal-read
+      CATALOG_SERVICE_URL: http://gateway:8080/catalog-normal-read
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://tempo:4318
+    healthcheck:
+      test:
+      - CMD-SHELL
+      - wget -q -O /dev/null http://127.0.0.1:8081/ready
+      interval: 3s
+      timeout: 3s
+      retries: 30
+    volumes:
+    - lab6-logs:/var/log/mypills
+    command:
+    - /root/mypills-catalog
+  catalog-normal-read-2:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: mypills-lab6-app:local
+    depends_on:
+      catalog-db-bootstrap:
+        condition: service_completed_successfully
+    environment:
+      SERVICE_ROLE: catalog
+      APP_MODE: read_only
+      DB_USER: lab5_reader
+      DB_PASSWORD: ${LAB5_READ_PASSWORD}
+      DB_NAME: catalog
+      DB_HOST: catalog-db
+      DB_PORT: '5432'
+      SECRET_KEY: ${SECRET_KEY:?Set SECRET_KEY}
+      INTERNAL_SERVICE_TOKEN: ${LAB6_INTERNAL_TOKEN:?Set LAB6_INTERNAL_TOKEN}
+      SERVER_PORT: '8081'
+      LOG_FILE: /var/log/mypills/catalog-normal-read-2.jsonl
+      DB_MAX_OPEN_CONNS: '6'
+      DB_MAX_IDLE_CONNS: '6'
+      USERS_SERVICE_URL: http://gateway:8080/users-normal-read
+      CATALOG_SERVICE_URL: http://gateway:8080/catalog-normal-read
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://tempo:4318
+    healthcheck:
+      test:
+      - CMD-SHELL
+      - wget -q -O /dev/null http://127.0.0.1:8081/ready
+      interval: 3s
+      timeout: 3s
+      retries: 30
+    volumes:
+    - lab6-logs:/var/log/mypills
+    command:
+    - /root/mypills-catalog
+  catalog-mirror-writer:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: mypills-lab6-app:local
+    depends_on:
+      catalog-db-bootstrap:
+        condition: service_completed_successfully
+    environment:
+      SERVICE_ROLE: catalog
+      APP_MODE: read_write
+      DB_USER: ${DB_USER}
+      DB_PASSWORD: ${DB_PASSWORD}
+      DB_NAME: catalog
+      DB_HOST: catalog-db
+      DB_PORT: '5432'
+      SECRET_KEY: ${SECRET_KEY:?Set SECRET_KEY}
+      INTERNAL_SERVICE_TOKEN: ${LAB6_INTERNAL_TOKEN:?Set LAB6_INTERNAL_TOKEN}
+      SERVER_PORT: '8081'
+      LOG_FILE: /var/log/mypills/catalog-mirror-writer.jsonl
+      DB_MAX_OPEN_CONNS: '6'
+      DB_MAX_IDLE_CONNS: '6'
+      USERS_SERVICE_URL: http://gateway:8080/users-mirror-write
+      CATALOG_SERVICE_URL: http://gateway:8080/catalog-mirror-write
+      APP_URL_PREFIX: /mirror
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://tempo:4318
+    healthcheck:
+      test:
+      - CMD-SHELL
+      - wget -q -O /dev/null http://127.0.0.1:8081/ready
+      interval: 3s
+      timeout: 3s
+      retries: 30
+    volumes:
+    - lab6-logs:/var/log/mypills
+    command:
+    - /root/mypills-catalog
+  catalog-mirror-read-1:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: mypills-lab6-app:local
+    depends_on:
+      catalog-db-bootstrap:
+        condition: service_completed_successfully
+      catalog-db-replica:
+        condition: service_healthy
+    environment:
+      SERVICE_ROLE: catalog
+      APP_MODE: read_only
+      DB_USER: lab5_reader
+      DB_PASSWORD: ${LAB5_READ_PASSWORD}
+      DB_NAME: catalog
+      DB_HOST: catalog-db-replica
+      DB_PORT: '5432'
+      SECRET_KEY: ${SECRET_KEY:?Set SECRET_KEY}
+      INTERNAL_SERVICE_TOKEN: ${LAB6_INTERNAL_TOKEN:?Set LAB6_INTERNAL_TOKEN}
+      SERVER_PORT: '8081'
+      LOG_FILE: /var/log/mypills/catalog-mirror-read-1.jsonl
+      DB_MAX_OPEN_CONNS: '6'
+      DB_MAX_IDLE_CONNS: '6'
+      USERS_SERVICE_URL: http://gateway:8080/users-mirror-read
+      CATALOG_SERVICE_URL: http://gateway:8080/catalog-mirror-read
+      APP_URL_PREFIX: /mirror
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://tempo:4318
+    healthcheck:
+      test:
+      - CMD-SHELL
+      - wget -q -O /dev/null http://127.0.0.1:8081/ready
+      interval: 3s
+      timeout: 3s
+      retries: 30
+    volumes:
+    - lab6-logs:/var/log/mypills
+    command:
+    - /root/mypills-catalog
+  catalog-mirror-read-2:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: mypills-lab6-app:local
+    depends_on:
+      catalog-db-bootstrap:
+        condition: service_completed_successfully
+      catalog-db-replica:
+        condition: service_healthy
+    environment:
+      SERVICE_ROLE: catalog
+      APP_MODE: read_only
+      DB_USER: lab5_reader
+      DB_PASSWORD: ${LAB5_READ_PASSWORD}
+      DB_NAME: catalog
+      DB_HOST: catalog-db-replica
+      DB_PORT: '5432'
+      SECRET_KEY: ${SECRET_KEY:?Set SECRET_KEY}
+      INTERNAL_SERVICE_TOKEN: ${LAB6_INTERNAL_TOKEN:?Set LAB6_INTERNAL_TOKEN}
+      SERVER_PORT: '8081'
+      LOG_FILE: /var/log/mypills/catalog-mirror-read-2.jsonl
+      DB_MAX_OPEN_CONNS: '6'
+      DB_MAX_IDLE_CONNS: '6'
+      USERS_SERVICE_URL: http://gateway:8080/users-mirror-read
+      CATALOG_SERVICE_URL: http://gateway:8080/catalog-mirror-read
+      APP_URL_PREFIX: /mirror
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://tempo:4318
+    healthcheck:
+      test:
+      - CMD-SHELL
+      - wget -q -O /dev/null http://127.0.0.1:8081/ready
+      interval: 3s
+      timeout: 3s
+      retries: 30
+    volumes:
+    - lab6-logs:/var/log/mypills
+    command:
+    - /root/mypills-catalog
+  cabinets-db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: ${DB_USER}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD}
+      POSTGRES_DB: cabinets
+    command:
+    - postgres
+    - -c
+    - wal_level=replica
+    - -c
+    - max_wal_senders=10
+    - -c
+    - max_replication_slots=10
+    - -c
+    - hba_file=/etc/postgresql/lab5-pg_hba.conf
+    volumes:
+    - cabinets-data:/var/lib/postgresql/data
+    - ./lab6/db/cabinets.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro
+    - ./lab5/primary-pg_hba.conf:/etc/postgresql/lab5-pg_hba.conf:ro
+    healthcheck:
+      test:
+      - CMD-SHELL
+      - pg_isready -h 127.0.0.1 -U "$$POSTGRES_USER" -d "$$POSTGRES_DB"
+      interval: 3s
+      timeout: 3s
+      retries: 30
+  cabinets-db-bootstrap:
+    image: postgres:16-alpine
+    depends_on:
+      cabinets-db:
+        condition: service_healthy
+    environment:
+      PGHOST: cabinets-db
+      PGUSER: ${DB_USER}
+      PGPASSWORD: ${DB_PASSWORD}
+      PGDATABASE: cabinets
+      LAB5_MONITOR_PASSWORD: ${LAB5_MONITOR_PASSWORD:?Set LAB5_MONITOR_PASSWORD}
+      LAB5_READ_PASSWORD: ${LAB5_READ_PASSWORD:?Set LAB5_READ_PASSWORD}
+      LAB5_REPLICATION_PASSWORD: ${LAB5_REPLICATION_PASSWORD:?Set LAB5_REPLICATION_PASSWORD}
+    volumes:
+    - ./lab5/bootstrap.sql:/lab5/bootstrap.sql:ro
+    entrypoint:
+    - sh
+    - -ec
+    - exec psql -X -v ON_ERROR_STOP=1 -v db_user="$$PGUSER" -v db_name="$$PGDATABASE"
+      -v read_password="$$LAB5_READ_PASSWORD" -v replication_password="$$LAB5_REPLICATION_PASSWORD"
+      -f /lab5/bootstrap.sql
+  cabinets-db-replica:
+    image: postgres:16-alpine
+    depends_on:
+      cabinets-db-bootstrap:
+        condition: service_completed_successfully
+    environment:
+      PGDATA: /var/lib/postgresql/data/pgdata
+      POSTGRES_USER: ${DB_USER}
+      POSTGRES_PASSWORD: ${DB_PASSWORD}
+      POSTGRES_DB: cabinets
+      PRIMARY_HOST: cabinets-db
+      REPLICATION_USER: lab5_replication
+      PGPASSWORD: ${LAB5_REPLICATION_PASSWORD}
+    volumes:
+    - cabinets-replica-data:/var/lib/postgresql/data
+    - ./lab5/replica-entrypoint.sh:/lab5/replica-entrypoint.sh:ro
+    entrypoint:
+    - sh
+    - /lab5/replica-entrypoint.sh
+    healthcheck:
+      test:
+      - CMD-SHELL
+      - pg_isready -h 127.0.0.1 -U "$$POSTGRES_USER" -d "$$POSTGRES_DB" && test "$$(psql
+        -h 127.0.0.1 -U "$$POSTGRES_USER" -d "$$POSTGRES_DB" -Atqc 'SHOW transaction_read_only')"
+        = on
+      interval: 3s
+      timeout: 3s
+      retries: 30
+  cabinets-normal-writer:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: mypills-lab6-app:local
+    depends_on:
+      cabinets-db-bootstrap:
+        condition: service_completed_successfully
+    environment:
+      SERVICE_ROLE: cabinets
+      APP_MODE: read_write
+      DB_USER: ${DB_USER}
+      DB_PASSWORD: ${DB_PASSWORD}
+      DB_NAME: cabinets
+      DB_HOST: cabinets-db
+      DB_PORT: '5432'
+      SECRET_KEY: ${SECRET_KEY:?Set SECRET_KEY}
+      INTERNAL_SERVICE_TOKEN: ${LAB6_INTERNAL_TOKEN:?Set LAB6_INTERNAL_TOKEN}
+      SERVER_PORT: '8081'
+      LOG_FILE: /var/log/mypills/cabinets-normal-writer.jsonl
+      DB_MAX_OPEN_CONNS: '6'
+      DB_MAX_IDLE_CONNS: '6'
+      USERS_SERVICE_URL: http://gateway:8080/users-normal-read
+      CATALOG_SERVICE_URL: http://gateway:8080/catalog-normal-read
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://tempo:4318
+    healthcheck:
+      test:
+      - CMD-SHELL
+      - wget -q -O /dev/null http://127.0.0.1:8081/ready
+      interval: 3s
+      timeout: 3s
+      retries: 30
+    volumes:
+    - lab6-logs:/var/log/mypills
+    command:
+    - /root/mypills-cabinets
+  cabinets-normal-read-1:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: mypills-lab6-app:local
+    depends_on:
+      cabinets-db-bootstrap:
+        condition: service_completed_successfully
+    environment:
+      SERVICE_ROLE: cabinets
+      APP_MODE: read_only
+      DB_USER: lab5_reader
+      DB_PASSWORD: ${LAB5_READ_PASSWORD}
+      DB_NAME: cabinets
+      DB_HOST: cabinets-db
+      DB_PORT: '5432'
+      SECRET_KEY: ${SECRET_KEY:?Set SECRET_KEY}
+      INTERNAL_SERVICE_TOKEN: ${LAB6_INTERNAL_TOKEN:?Set LAB6_INTERNAL_TOKEN}
+      SERVER_PORT: '8081'
+      LOG_FILE: /var/log/mypills/cabinets-normal-read-1.jsonl
+      DB_MAX_OPEN_CONNS: '6'
+      DB_MAX_IDLE_CONNS: '6'
+      USERS_SERVICE_URL: http://gateway:8080/users-normal-read
+      CATALOG_SERVICE_URL: http://gateway:8080/catalog-normal-read
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://tempo:4318
+    healthcheck:
+      test:
+      - CMD-SHELL
+      - wget -q -O /dev/null http://127.0.0.1:8081/ready
+      interval: 3s
+      timeout: 3s
+      retries: 30
+    volumes:
+    - lab6-logs:/var/log/mypills
+    command:
+    - /root/mypills-cabinets
+  cabinets-normal-read-2:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: mypills-lab6-app:local
+    depends_on:
+      cabinets-db-bootstrap:
+        condition: service_completed_successfully
+    environment:
+      SERVICE_ROLE: cabinets
+      APP_MODE: read_only
+      DB_USER: lab5_reader
+      DB_PASSWORD: ${LAB5_READ_PASSWORD}
+      DB_NAME: cabinets
+      DB_HOST: cabinets-db
+      DB_PORT: '5432'
+      SECRET_KEY: ${SECRET_KEY:?Set SECRET_KEY}
+      INTERNAL_SERVICE_TOKEN: ${LAB6_INTERNAL_TOKEN:?Set LAB6_INTERNAL_TOKEN}
+      SERVER_PORT: '8081'
+      LOG_FILE: /var/log/mypills/cabinets-normal-read-2.jsonl
+      DB_MAX_OPEN_CONNS: '6'
+      DB_MAX_IDLE_CONNS: '6'
+      USERS_SERVICE_URL: http://gateway:8080/users-normal-read
+      CATALOG_SERVICE_URL: http://gateway:8080/catalog-normal-read
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://tempo:4318
+    healthcheck:
+      test:
+      - CMD-SHELL
+      - wget -q -O /dev/null http://127.0.0.1:8081/ready
+      interval: 3s
+      timeout: 3s
+      retries: 30
+    volumes:
+    - lab6-logs:/var/log/mypills
+    command:
+    - /root/mypills-cabinets
+  cabinets-mirror-writer:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: mypills-lab6-app:local
+    depends_on:
+      cabinets-db-bootstrap:
+        condition: service_completed_successfully
+    environment:
+      SERVICE_ROLE: cabinets
+      APP_MODE: read_write
+      DB_USER: ${DB_USER}
+      DB_PASSWORD: ${DB_PASSWORD}
+      DB_NAME: cabinets
+      DB_HOST: cabinets-db
+      DB_PORT: '5432'
+      SECRET_KEY: ${SECRET_KEY:?Set SECRET_KEY}
+      INTERNAL_SERVICE_TOKEN: ${LAB6_INTERNAL_TOKEN:?Set LAB6_INTERNAL_TOKEN}
+      SERVER_PORT: '8081'
+      LOG_FILE: /var/log/mypills/cabinets-mirror-writer.jsonl
+      DB_MAX_OPEN_CONNS: '6'
+      DB_MAX_IDLE_CONNS: '6'
+      USERS_SERVICE_URL: http://gateway:8080/users-mirror-write
+      CATALOG_SERVICE_URL: http://gateway:8080/catalog-mirror-write
+      APP_URL_PREFIX: /mirror
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://tempo:4318
+    healthcheck:
+      test:
+      - CMD-SHELL
+      - wget -q -O /dev/null http://127.0.0.1:8081/ready
+      interval: 3s
+      timeout: 3s
+      retries: 30
+    volumes:
+    - lab6-logs:/var/log/mypills
+    command:
+    - /root/mypills-cabinets
+  cabinets-mirror-read-1:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: mypills-lab6-app:local
+    depends_on:
+      cabinets-db-bootstrap:
+        condition: service_completed_successfully
+      cabinets-db-replica:
+        condition: service_healthy
+    environment:
+      SERVICE_ROLE: cabinets
+      APP_MODE: read_only
+      DB_USER: lab5_reader
+      DB_PASSWORD: ${LAB5_READ_PASSWORD}
+      DB_NAME: cabinets
+      DB_HOST: cabinets-db-replica
+      DB_PORT: '5432'
+      SECRET_KEY: ${SECRET_KEY:?Set SECRET_KEY}
+      INTERNAL_SERVICE_TOKEN: ${LAB6_INTERNAL_TOKEN:?Set LAB6_INTERNAL_TOKEN}
+      SERVER_PORT: '8081'
+      LOG_FILE: /var/log/mypills/cabinets-mirror-read-1.jsonl
+      DB_MAX_OPEN_CONNS: '6'
+      DB_MAX_IDLE_CONNS: '6'
+      USERS_SERVICE_URL: http://gateway:8080/users-mirror-read
+      CATALOG_SERVICE_URL: http://gateway:8080/catalog-mirror-read
+      APP_URL_PREFIX: /mirror
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://tempo:4318
+    healthcheck:
+      test:
+      - CMD-SHELL
+      - wget -q -O /dev/null http://127.0.0.1:8081/ready
+      interval: 3s
+      timeout: 3s
+      retries: 30
+    volumes:
+    - lab6-logs:/var/log/mypills
+    command:
+    - /root/mypills-cabinets
+  cabinets-mirror-read-2:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: mypills-lab6-app:local
+    depends_on:
+      cabinets-db-bootstrap:
+        condition: service_completed_successfully
+      cabinets-db-replica:
+        condition: service_healthy
+    environment:
+      SERVICE_ROLE: cabinets
+      APP_MODE: read_only
+      DB_USER: lab5_reader
+      DB_PASSWORD: ${LAB5_READ_PASSWORD}
+      DB_NAME: cabinets
+      DB_HOST: cabinets-db-replica
+      DB_PORT: '5432'
+      SECRET_KEY: ${SECRET_KEY:?Set SECRET_KEY}
+      INTERNAL_SERVICE_TOKEN: ${LAB6_INTERNAL_TOKEN:?Set LAB6_INTERNAL_TOKEN}
+      SERVER_PORT: '8081'
+      LOG_FILE: /var/log/mypills/cabinets-mirror-read-2.jsonl
+      DB_MAX_OPEN_CONNS: '6'
+      DB_MAX_IDLE_CONNS: '6'
+      USERS_SERVICE_URL: http://gateway:8080/users-mirror-read
+      CATALOG_SERVICE_URL: http://gateway:8080/catalog-mirror-read
+      APP_URL_PREFIX: /mirror
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://tempo:4318
+    healthcheck:
+      test:
+      - CMD-SHELL
+      - wget -q -O /dev/null http://127.0.0.1:8081/ready
+      interval: 3s
+      timeout: 3s
+      retries: 30
+    volumes:
+    - lab6-logs:/var/log/mypills
+    command:
+    - /root/mypills-cabinets
+  gui:
+    build:
+      context: ./gui
+    image: mypills-lab6-gui:local
+  mirror-gui:
+    build:
+      context: ./gui
+      args:
+        VITE_BASE_PATH: /mirror/legacy/
+        VITE_API_BASE_URL: /mirror
+    image: mypills-lab6-mirror-gui:local
+  gateway:
+    image: nginx:1.30.6-alpine
+    ports:
+    - 127.0.0.1:${LAB6_WEB_PORT:-18086}:80
+    volumes:
+    - ./lab6/nginx/nginx.conf:/etc/nginx/nginx.conf:ro
+    - ./lab6/combined-openapi.yaml:/etc/nginx/mypills/combined-openapi.yaml:ro
+    - ./lab6/combined-openapi-mirror.yaml:/etc/nginx/mypills/combined-openapi-mirror.yaml:ro
+    - lab6-logs:/var/log/mypills
+    depends_on:
+      users-normal-writer:
+        condition: service_healthy
+        restart: true
+      users-normal-read-1:
+        condition: service_healthy
+        restart: true
+      users-normal-read-2:
+        condition: service_healthy
+        restart: true
+      users-mirror-writer:
+        condition: service_healthy
+        restart: true
+      users-mirror-read-1:
+        condition: service_healthy
+        restart: true
+      users-mirror-read-2:
+        condition: service_healthy
+        restart: true
+      catalog-normal-writer:
+        condition: service_healthy
+        restart: true
+      catalog-normal-read-1:
+        condition: service_healthy
+        restart: true
+      catalog-normal-read-2:
+        condition: service_healthy
+        restart: true
+      catalog-mirror-writer:
+        condition: service_healthy
+        restart: true
+      catalog-mirror-read-1:
+        condition: service_healthy
+        restart: true
+      catalog-mirror-read-2:
+        condition: service_healthy
+        restart: true
+      cabinets-normal-writer:
+        condition: service_healthy
+        restart: true
+      cabinets-normal-read-1:
+        condition: service_healthy
+        restart: true
+      cabinets-normal-read-2:
+        condition: service_healthy
+        restart: true
+      cabinets-mirror-writer:
+        condition: service_healthy
+        restart: true
+      cabinets-mirror-read-1:
+        condition: service_healthy
+        restart: true
+      cabinets-mirror-read-2:
+        condition: service_healthy
+        restart: true
+      gui:
+        condition: service_started
+      mirror-gui:
+        condition: service_started
+      grafana:
+        condition: service_started
+  tempo:
+    image: grafana/tempo:2.9.0
+    command:
+    - -config.file=/etc/tempo.yaml
+    volumes:
+    - ./lab6/monitoring/tempo.yaml:/etc/tempo.yaml:ro
+  loki:
+    image: grafana/loki:3.6.2
+    command:
+    - -config.file=/etc/loki/mypills.yml
+    volumes:
+    - ./lab5/monitoring/loki.yml:/etc/loki/mypills.yml:ro
+    - lab6-loki:/loki
+  alloy:
+    image: grafana/alloy:v1.12.2
+    command:
+    - run
+    - /etc/alloy/config.alloy
+    volumes:
+    - ./lab6/monitoring/alloy.alloy:/etc/alloy/config.alloy:ro
+    - lab6-logs:/var/log/mypills:ro
+    depends_on:
+    - loki
+  prometheus:
+    image: prom/prometheus:v3.8.0
+    command:
+    - --config.file=/etc/prometheus/prometheus.yaml
+    volumes:
+    - ./lab6/monitoring/prometheus.yaml:/etc/prometheus/prometheus.yaml:ro
+  grafana:
+    image: grafana/grafana:12.3.3
+    environment:
+      GF_SERVER_ROOT_URL: http://localhost:${LAB6_WEB_PORT:-18086}/monitoring/
+      GF_SERVER_SERVE_FROM_SUB_PATH: 'true'
+      GF_AUTH_ANONYMOUS_ENABLED: 'true'
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer
+      GF_USERS_VIEWERS_CAN_EDIT: 'true'
+      GF_AUTH_DISABLE_LOGIN_FORM: 'true'
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /var/lib/grafana/dashboards/mypills.json
+    volumes:
+    - ./lab6/monitoring/grafana/datasources:/etc/grafana/provisioning/datasources:ro
+    - ./lab6/monitoring/grafana/dashboards/provider.yaml:/etc/grafana/provisioning/dashboards/provider.yaml:ro
+    - ./lab6/monitoring/grafana/dashboards/mypills.json:/var/lib/grafana/dashboards/mypills.json:ro
+    depends_on:
+    - tempo
+    - loki
+    - prometheus
+  users-db-exporter-primary:
+    image: quay.io/prometheuscommunity/postgres-exporter:v0.19.1
+    environment:
+      DATA_SOURCE_URI: users-db:5432/users?sslmode=disable
+      DATA_SOURCE_USER: lab5_monitor
+      DATA_SOURCE_PASS: ${LAB5_MONITOR_PASSWORD:?Set LAB5_MONITOR_PASSWORD}
+    depends_on:
+      users-db:
+        condition: service_healthy
+  users-db-exporter-replica:
+    image: quay.io/prometheuscommunity/postgres-exporter:v0.19.1
+    environment:
+      DATA_SOURCE_URI: users-db-replica:5432/users?sslmode=disable
+      DATA_SOURCE_USER: lab5_monitor
+      DATA_SOURCE_PASS: ${LAB5_MONITOR_PASSWORD:?Set LAB5_MONITOR_PASSWORD}
+    depends_on:
+      users-db-replica:
+        condition: service_healthy
+  catalog-db-exporter-primary:
+    image: quay.io/prometheuscommunity/postgres-exporter:v0.19.1
+    environment:
+      DATA_SOURCE_URI: catalog-db:5432/catalog?sslmode=disable
+      DATA_SOURCE_USER: lab5_monitor
+      DATA_SOURCE_PASS: ${LAB5_MONITOR_PASSWORD:?Set LAB5_MONITOR_PASSWORD}
+    depends_on:
+      catalog-db:
+        condition: service_healthy
+  catalog-db-exporter-replica:
+    image: quay.io/prometheuscommunity/postgres-exporter:v0.19.1
+    environment:
+      DATA_SOURCE_URI: catalog-db-replica:5432/catalog?sslmode=disable
+      DATA_SOURCE_USER: lab5_monitor
+      DATA_SOURCE_PASS: ${LAB5_MONITOR_PASSWORD:?Set LAB5_MONITOR_PASSWORD}
+    depends_on:
+      catalog-db-replica:
+        condition: service_healthy
+  cabinets-db-exporter-primary:
+    image: quay.io/prometheuscommunity/postgres-exporter:v0.19.1
+    environment:
+      DATA_SOURCE_URI: cabinets-db:5432/cabinets?sslmode=disable
+      DATA_SOURCE_USER: lab5_monitor
+      DATA_SOURCE_PASS: ${LAB5_MONITOR_PASSWORD:?Set LAB5_MONITOR_PASSWORD}
+    depends_on:
+      cabinets-db:
+        condition: service_healthy
+  cabinets-db-exporter-replica:
+    image: quay.io/prometheuscommunity/postgres-exporter:v0.19.1
+    environment:
+      DATA_SOURCE_URI: cabinets-db-replica:5432/cabinets?sslmode=disable
+      DATA_SOURCE_USER: lab5_monitor
+      DATA_SOURCE_PASS: ${LAB5_MONITOR_PASSWORD:?Set LAB5_MONITOR_PASSWORD}
+    depends_on:
+      cabinets-db-replica:
+        condition: service_healthy
+volumes:
+  users-data: null
+  users-replica-data: null
+  catalog-data: null
+  catalog-replica-data: null
+  cabinets-data: null
+  cabinets-replica-data: null
+  lab6-logs: null
+  lab6-loki: null

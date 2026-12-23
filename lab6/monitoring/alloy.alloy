@@ -1,0 +1,32 @@
+loki.source.file "apps" {
+  targets = [
+    { __path__ = "/var/log/mypills/gateway.jsonl", job = "mypills-nginx", service = "gateway" },
+    { __path__ = "/var/log/mypills/users-normal-writer.jsonl", job = "mypills-lab6", service = "users-normal-writer" },
+    { __path__ = "/var/log/mypills/users-normal-read-1.jsonl", job = "mypills-lab6", service = "users-normal-read-1" },
+    { __path__ = "/var/log/mypills/users-normal-read-2.jsonl", job = "mypills-lab6", service = "users-normal-read-2" },
+    { __path__ = "/var/log/mypills/users-mirror-writer.jsonl", job = "mypills-lab6", service = "users-mirror-writer" },
+    { __path__ = "/var/log/mypills/users-mirror-read-1.jsonl", job = "mypills-lab6", service = "users-mirror-read-1" },
+    { __path__ = "/var/log/mypills/users-mirror-read-2.jsonl", job = "mypills-lab6", service = "users-mirror-read-2" },
+    { __path__ = "/var/log/mypills/catalog-normal-writer.jsonl", job = "mypills-lab6", service = "catalog-normal-writer" },
+    { __path__ = "/var/log/mypills/catalog-normal-read-1.jsonl", job = "mypills-lab6", service = "catalog-normal-read-1" },
+    { __path__ = "/var/log/mypills/catalog-normal-read-2.jsonl", job = "mypills-lab6", service = "catalog-normal-read-2" },
+    { __path__ = "/var/log/mypills/catalog-mirror-writer.jsonl", job = "mypills-lab6", service = "catalog-mirror-writer" },
+    { __path__ = "/var/log/mypills/catalog-mirror-read-1.jsonl", job = "mypills-lab6", service = "catalog-mirror-read-1" },
+    { __path__ = "/var/log/mypills/catalog-mirror-read-2.jsonl", job = "mypills-lab6", service = "catalog-mirror-read-2" },
+    { __path__ = "/var/log/mypills/cabinets-normal-writer.jsonl", job = "mypills-lab6", service = "cabinets-normal-writer" },
+    { __path__ = "/var/log/mypills/cabinets-normal-read-1.jsonl", job = "mypills-lab6", service = "cabinets-normal-read-1" },
+    { __path__ = "/var/log/mypills/cabinets-normal-read-2.jsonl", job = "mypills-lab6", service = "cabinets-normal-read-2" },
+    { __path__ = "/var/log/mypills/cabinets-mirror-writer.jsonl", job = "mypills-lab6", service = "cabinets-mirror-writer" },
+    { __path__ = "/var/log/mypills/cabinets-mirror-read-1.jsonl", job = "mypills-lab6", service = "cabinets-mirror-read-1" },
+    { __path__ = "/var/log/mypills/cabinets-mirror-read-2.jsonl", job = "mypills-lab6", service = "cabinets-mirror-read-2" },
+  ]
+  file_match {
+    enabled = true
+    sync_period = "2s"
+  }
+  forward_to = [loki.write.local.receiver]
+}
+
+loki.write "local" {
+  endpoint { url = "http://loki:3100/loki/api/v1/push" }
+}

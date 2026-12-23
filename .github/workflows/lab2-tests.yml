@@ -32,6 +32,9 @@ jobs:
           mkdir -p allure-results
           printf 'unit\n' > allure-results/stage-unit.txt
           ./scripts/test-ci-docker.sh make test-unit-go
+      - name: Validate embedded authentication BDD scenarios
+        if: ${{ env.LAB5_AUTH_ENABLED == 'true' }}
+        run: ./scripts/test-ci-docker.sh go test -tags=lab5 -run '^TestBDD_AuthenticationFeaturesAreEmbedded$' -count=1 -v ./src/internal/e2e
       - uses: actions/setup-node@v6
         if: ${{ env.LAB5_AUTH_ENABLED == 'true' }}
         with:

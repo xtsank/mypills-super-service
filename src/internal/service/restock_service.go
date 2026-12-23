@@ -2,12 +2,15 @@ package service
 
 import (
 	"context"
+	"os"
 
 	"github.com/google/uuid"
 	"github.com/samber/do/v2"
+	"github.com/xtsank/mypills-super-service/src/internal/config"
 	"github.com/xtsank/mypills-super-service/src/internal/domain/medicine"
 	"github.com/xtsank/mypills-super-service/src/internal/domain/restock"
 	apperrors "github.com/xtsank/mypills-super-service/src/internal/errors"
+	"github.com/xtsank/mypills-super-service/src/internal/interservice"
 	"github.com/xtsank/mypills-super-service/src/internal/service/command"
 	"github.com/xtsank/mypills-super-service/src/internal/transport/dto/res"
 )
@@ -21,12 +24,18 @@ type IRestockService interface {
 
 type RestockService struct {
 	repo      restock.IRestockRepository
-	medicines medicine.IMedicineRepository
+	medicines medicineByIDReader
 }
 
 func NewRestockService(i do.Injector) (IRestockService, error) {
+	var medicines medicineByIDReader
+	if do.MustInvoke[*config.Config](i).ServiceRole == "cabinets" {
+		medicines = remoteRecommendationCatalog{interservice.ReadClient{BaseURL: os.Getenv("CATALOG_SERVICE_URL"), Token: os.Getenv("INTERNAL_SERVICE_TOKEN")}}
+	} else {
+		medicines = do.MustInvoke[medicine.IMedicineRepository](i)
+	}
 	return &RestockService{repo: do.MustInvoke[restock.IRestockRepository](i),
-		medicines: do.MustInvoke[medicine.IMedicineRepository](i)}, nil
+		medicines: medicines}, nil
 }
 
 func (s *RestockService) List(ctx context.Context, cmd *command.ListRestockCmd) (*res.RestockPageDto, error) {

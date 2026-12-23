@@ -15,13 +15,14 @@ import (
 )
 
 type Config struct {
-	AuthMode   string
-	Mail       authflow.SMTP
-	DBUser     string
-	DBPassword string
-	DBName     string
-	DBPort     string
-	DBHost     string
+	ServiceRole string
+	AuthMode    string
+	Mail        authflow.SMTP
+	DBUser      string
+	DBPassword  string
+	DBName      string
+	DBPort      string
+	DBHost      string
 
 	JWTSecret     string
 	TokenDuration time.Duration
@@ -77,6 +78,10 @@ func NewConfig(i do.Injector) (*Config, error) {
 	if mode != "" && mode != "read_write" && mode != "read_only" {
 		return nil, fmt.Errorf("invalid APP_MODE %q: expected read_write or read_only", mode)
 	}
+	role := os.Getenv("SERVICE_ROLE")
+	if role != "" && role != "users" && role != "catalog" && role != "cabinets" {
+		return nil, fmt.Errorf("invalid SERVICE_ROLE %q: expected users, catalog or cabinets", role)
+	}
 
 	prefix := os.Getenv("APP_URL_PREFIX")
 	if prefix != "" && prefix != "/mirror" {
@@ -84,7 +89,8 @@ func NewConfig(i do.Injector) (*Config, error) {
 	}
 
 	return &Config{
-		AuthMode: authMode, Mail: mail,
+		ServiceRole: role,
+		AuthMode:    authMode, Mail: mail,
 		DBUser:        os.Getenv("DB_USER"),
 		DBPassword:    os.Getenv("DB_PASSWORD"),
 		DBName:        os.Getenv("DB_NAME"),

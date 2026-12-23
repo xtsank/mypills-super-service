@@ -7,6 +7,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/samber/do/v2"
+	"github.com/xtsank/mypills-super-service/src/internal/config"
 	"github.com/xtsank/mypills-super-service/src/internal/domain/restock"
 	apperrors "github.com/xtsank/mypills-super-service/src/internal/errors"
 	pgDB "github.com/xtsank/mypills-super-service/src/internal/infra/postgres/db"
@@ -15,11 +16,12 @@ import (
 )
 
 type PostgresRestockRepository struct {
-	db *pgDB.ObservedDB
+	db          *pgDB.ObservedDB
+	distributed bool
 }
 
 func NewPostgresRestockRepository(i do.Injector) (restock.IRestockRepository, error) {
-	return &PostgresRestockRepository{db: do.MustInvoke[*pgDB.ObservedDB](i)}, nil
+	return &PostgresRestockRepository{db: do.MustInvoke[*pgDB.ObservedDB](i), distributed: do.MustInvoke[*config.Config](i).ServiceRole == "cabinets"}, nil
 }
 
 func mapRestockEntity(e entity.RestockEntity) restock.Item {
@@ -33,22 +35,32 @@ func (r *PostgresRestockRepository) List(ctx context.Context, userID uuid.UUID, 
 	if id != nil {
 		idFilter = *id
 	}
-	if err := r.db.GetContext(ctx, &p.Total, queries.Restock.Count, userID, idFilter); err != nil {
+	countQuery, listQuery := queries.Restock.Count, queries.Restock.List
+	if r.distributed {
+		countQuery = `SELECT count(*) FROM restock_items WHERE user_id=$1 AND ($2::uuid IS NULL OR id=$2)`
+		listQuery = `SELECT id,user_id,medicine_id,medicine_name,desired_quantity FROM restock_items WHERE user_id=$1 AND ($2::uuid IS NULL OR id=$2) ORDER BY id LIMIT $3 OFFSET $4`
+	}
+	if err := r.db.GetContext(ctx, &p.Total, countQuery, userID, idFilter); err != nil {
 		return p, apperrors.ErrInternal.WithError(err)
 	}
 	var entities []entity.RestockEntity
-	if err := r.db.SelectContext(ctx, &entities, queries.Restock.List, userID, idFilter, limit, offset); err != nil {
+	if err := r.db.SelectContext(ctx, &entities, listQuery, userID, idFilter, limit, offset); err != nil {
 		return p, apperrors.ErrInternal.WithError(err)
 	}
 	for _, e := range entities {
 		p.Items = append(p.Items, mapRestockEntity(e))
 	}
+
 	return p, nil
 }
 
 func (r *PostgresRestockRepository) Find(ctx context.Context, userID, id uuid.UUID) (*restock.Item, error) {
 	var e entity.RestockEntity
-	err := r.db.GetContext(ctx, &e, queries.Restock.Find, userID, id)
+	query := queries.Restock.Find
+	if r.distributed {
+		query = `SELECT id,user_id,medicine_id,medicine_name,desired_quantity FROM restock_items WHERE user_id=$1 AND id=$2`
+	}
+	err := r.db.GetContext(ctx, &e, query, userID, id)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
@@ -56,12 +68,18 @@ func (r *PostgresRestockRepository) Find(ctx context.Context, userID, id uuid.UU
 		return nil, apperrors.ErrInternal.WithError(err)
 	}
 	item := mapRestockEntity(e)
+
 	return &item, nil
 }
 
 func (r *PostgresRestockRepository) Create(ctx context.Context, item restock.Item) error {
-	_, err := r.db.ExecContext(ctx, queries.Restock.Create,
-		item.ID, item.UserID, item.MedicineID, item.DesiredQuantity)
+	query := queries.Restock.Create
+	args := []any{item.ID, item.UserID, item.MedicineID, item.DesiredQuantity}
+	if r.distributed {
+		query = `INSERT INTO restock_items(id,user_id,medicine_id,desired_quantity,medicine_name) VALUES ($1,$2,$3,$4,$5)`
+		args = append(args, item.MedicineName)
+	}
+	_, err := r.db.ExecContext(ctx, query, args...)
 	if err != nil {
 		var pgErr interface{ SQLState() string }
 		if errors.As(err, &pgErr) && pgErr.SQLState() == "23505" {

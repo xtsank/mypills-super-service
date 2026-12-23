@@ -21,6 +21,7 @@ type IAuthService interface {
 }
 
 type AuthService struct {
+	references   *profileReferenceValidator
 	flow         *authflow.Service
 	userRepo     user.IUserRepository
 	hasher       IPasswordHasher
@@ -37,7 +38,12 @@ func NewAuthService(i do.Injector) (IAuthService, error) {
 	if cfg.AuthMode == "lab5" {
 		flow = &authflow.Service{Store: do.MustInvoke[authflow.Store](i), Hasher: hasher, Sender: cfg.Mail, Secret: []byte(cfg.JWTSecret), Now: time.Now, Users: userRepo, Token: tokenManager.(*JWTManager).GenerateVersionedToken}
 	}
+	var references *profileReferenceValidator
+	if cfg.ServiceRole == "users" {
+		references = newProfileReferenceValidator()
+	}
 	return &AuthService{
+		references:   references,
 		flow:         flow,
 		userRepo:     userRepo,
 		hasher:       hasher,
@@ -46,6 +52,9 @@ func NewAuthService(i do.Injector) (IAuthService, error) {
 }
 
 func (s *AuthService) Register(ctx context.Context, cmd *command.CreateUserCmd) (*res.AuthResDto, error) {
+	if err := s.references.validate(ctx, cmd.Illnesses, cmd.Allergies); err != nil {
+		return nil, err
+	}
 	if err := user.ValidatePassword(cmd.Password); err != nil {
 		return nil, err
 	}

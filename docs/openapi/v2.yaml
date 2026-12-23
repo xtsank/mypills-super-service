@@ -66,6 +66,7 @@ paths:
                   illnesses: []
         '400': { $ref: '#/components/responses/BadRequest' }
         '409': { $ref: '#/components/responses/Conflict' }
+        '503': { $ref: '#/components/responses/DependencyUnavailable' }
   /api/v2/sessions:
     post:
       tags: [Auth]
@@ -226,6 +227,7 @@ paths:
         '400': { $ref: '#/components/responses/BadRequest' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '409': { $ref: '#/components/responses/Conflict' }
+        '503': { $ref: '#/components/responses/DependencyUnavailable' }
   /api/v2/reference:
     get:
       tags: [Reference]
@@ -425,7 +427,7 @@ paths:
       tags: [Medicines]
       operationId: deleteMedicine
       summary: Удалить лекарство
-      description: Только администратор; связанное с аптечками лекарство удалить нельзя.
+      description: Только администратор; в WebLab №6 сохранённые позиции аптечек остаются после удаления из каталога.
       responses:
         '204': { description: Лекарство удалено; тело отсутствует. }
         '400': { $ref: '#/components/responses/BadRequest' }
@@ -567,6 +569,7 @@ paths:
         '400': { $ref: '#/components/responses/BadRequest' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '404': { $ref: '#/components/responses/NotFound' }
+        '503': { $ref: '#/components/responses/DependencyUnavailable' }
     post:
       tags: [Cabinets]
       operationId: createCabinetItem
@@ -593,6 +596,7 @@ paths:
         '401': { $ref: '#/components/responses/Unauthorized' }
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/Conflict' }
+        '503': { $ref: '#/components/responses/DependencyUnavailable' }
   /api/v2/cabinets/{cabinetId}/items/{id}:
     parameters:
       - { $ref: '#/components/parameters/CabinetId' }
@@ -618,6 +622,7 @@ paths:
         '401': { $ref: '#/components/responses/Unauthorized' }
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/Conflict' }
+        '503': { $ref: '#/components/responses/DependencyUnavailable' }
     delete:
       tags: [Cabinets]
       operationId: deleteCabinetItem
@@ -627,6 +632,7 @@ paths:
         '400': { $ref: '#/components/responses/BadRequest' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '404': { $ref: '#/components/responses/NotFound' }
+        '503': { $ref: '#/components/responses/DependencyUnavailable' }
   /api/v2/recommendations:
     get:
       tags: [Recommendations]
@@ -660,6 +666,7 @@ paths:
         '400': { $ref: '#/components/responses/BadRequest' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '404': { $ref: '#/components/responses/NotFound' }
+        '503': { $ref: '#/components/responses/DependencyUnavailable' }
   /api/v2/restock-list:
     get:
       tags: [Restock list]
@@ -691,6 +698,7 @@ paths:
                 offset: 0
         '400': { $ref: '#/components/responses/BadRequest' }
         '401': { $ref: '#/components/responses/Unauthorized' }
+        '503': { $ref: '#/components/responses/DependencyUnavailable' }
     post:
       tags: [Restock list]
       operationId: createRestockItem
@@ -717,6 +725,7 @@ paths:
         '401': { $ref: '#/components/responses/Unauthorized' }
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/Conflict' }
+        '503': { $ref: '#/components/responses/DependencyUnavailable' }
   /api/v2/restock-list/{id}:
     parameters:
       - { $ref: '#/components/parameters/RestockItemId' }
@@ -740,6 +749,7 @@ paths:
         '400': { $ref: '#/components/responses/BadRequest' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '404': { $ref: '#/components/responses/NotFound' }
+        '503': { $ref: '#/components/responses/DependencyUnavailable' }
     delete:
       tags: [Restock list]
       operationId: deleteRestockItem
@@ -749,6 +759,7 @@ paths:
         '400': { $ref: '#/components/responses/BadRequest' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '404': { $ref: '#/components/responses/NotFound' }
+        '503': { $ref: '#/components/responses/DependencyUnavailable' }
 components:
   securitySchemes:
     bearerAuth:
@@ -821,6 +832,12 @@ components:
         application/json:
           schema: { $ref: '#/components/schemas/ApiError' }
           example: { code: NOT_FOUND, message: Ресурс не найден }
+    DependencyUnavailable:
+      description: На стенде WebLab №6 зависимый сервис временно недоступен.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ApiError' }
+          example: { code: DEPENDENCY_UNAVAILABLE, message: Сервис временно недоступен }
     Conflict:
       description: Дублирование или конфликт с существующими данными.
       content:

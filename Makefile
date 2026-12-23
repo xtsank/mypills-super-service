@@ -253,3 +253,21 @@ test-auth-integration-skipped:
 test-auth-e2e-skipped:
 	@mkdir -p "$(ALLURE_RESULTS_DIR)"
 	LAB5_SKIP_REASON="Предыдущий этап тестирования завершился ошибкой" ALLURE_RESULTS_DIR="$(ALLURE_RESULTS_DIR)" go test -tags=lab5 -v -count=1 ./src/internal/e2e
+
+.PHONY: web6-up web6-down web6-check web6-check-full
+WEB6_PROJECT ?= mypills-web6-v2
+WEB6_BASE_URL ?= http://127.0.0.1:18086
+export WEB6_PROJECT WEB6_BASE_URL
+web6-up:
+	docker compose -p "$$WEB6_PROJECT" -f docker-compose.lab6.yaml build users-normal-writer gui mirror-gui
+	docker compose -p "$$WEB6_PROJECT" -f docker-compose.lab6.yaml up -d --no-build
+web6-down:
+	docker compose -p "$$WEB6_PROJECT" -f docker-compose.lab6.yaml down
+web6-check:
+	python3 scripts/check_web6.py --project "$$WEB6_PROJECT" --base "$$WEB6_BASE_URL"
+web6-check-full:
+	go test ./...
+	docker compose -p "$$WEB6_PROJECT" -f docker-compose.lab6.yaml config --quiet
+	docker compose -p "$$WEB6_PROJECT" -f docker-compose.lab6.yaml exec -T gateway nginx -t
+	python3 scripts/check_web6.py --project "$$WEB6_PROJECT" --base "$$WEB6_BASE_URL" --readers --admin --failure --replica-lag
+	python3 scripts/check_web6_observability.py --base "$$WEB6_BASE_URL"

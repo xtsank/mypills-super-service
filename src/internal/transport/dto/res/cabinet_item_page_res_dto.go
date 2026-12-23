@@ -31,7 +31,7 @@ func NewCabinetItemDto(item cabinet.Item) *CabinetItemDto {
 		MedicineID:        item.MedicineID,
 		MedicineName:      item.MedicineName,
 		DateOfManufacture: item.DateOfManufacture.Format("2006-01-02"),
-		ExpiresAt:         item.DateOfManufacture.AddDate(0, item.ExpireMonths, 0).Format("2006-01-02"),
+		ExpiresAt:         item.ExpiryDate().Format("2006-01-02"),
 		Quantity:          item.Quantity,
 		MinimumQuantity:   item.MinimumQuantity,
 		LowStock:          item.Quantity <= item.MinimumQuantity,

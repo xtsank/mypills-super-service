@@ -2,16 +2,19 @@ package service
 
 import (
 	"context"
+	"os"
 	"sort"
 	"time"
 
 	"github.com/google/uuid"
 	"github.com/samber/do/v2"
+	"github.com/xtsank/mypills-super-service/src/internal/config"
 	"github.com/xtsank/mypills-super-service/src/internal/domain/cabinet"
 	"github.com/xtsank/mypills-super-service/src/internal/domain/dictionary"
 	"github.com/xtsank/mypills-super-service/src/internal/domain/medicine"
 	"github.com/xtsank/mypills-super-service/src/internal/domain/user"
 	apperrors "github.com/xtsank/mypills-super-service/src/internal/errors"
+	"github.com/xtsank/mypills-super-service/src/internal/interservice"
 	"github.com/xtsank/mypills-super-service/src/internal/service/command"
 	"github.com/xtsank/mypills-super-service/src/internal/transport/dto/res"
 )
@@ -21,14 +24,35 @@ type IRecommendationService interface {
 }
 
 type RecommendationService struct {
-	users      user.IUserRepository
-	medicines  medicine.IMedicineRepository
+	users      recommendationUserReader
+	medicines  recommendationMedicineReader
 	cabinets   cabinet.ICabinetRepository
 	items      cabinet.ICabinetItemRepository
-	dictionary dictionary.IRepository
+	dictionary recommendationUnitsReader
+}
+
+type recommendationUserReader interface {
+	FindByID(context.Context, uuid.UUID) (*user.User, error)
+}
+type recommendationMedicineReader interface {
+	FindByIllness(context.Context, uuid.UUID) ([]*medicine.Medicine, error)
+}
+type recommendationUnitsReader interface {
+	ListUnits(context.Context) ([]dictionary.Item, error)
 }
 
 func NewRecommendationService(i do.Injector) (IRecommendationService, error) {
+	if do.MustInvoke[*config.Config](i).ServiceRole == "cabinets" {
+		token := os.Getenv("INTERNAL_SERVICE_TOKEN")
+		users := interservice.ReadClient{BaseURL: os.Getenv("USERS_SERVICE_URL"), Token: token}
+		catalog := interservice.ReadClient{BaseURL: os.Getenv("CATALOG_SERVICE_URL"), Token: token}
+		return &RecommendationService{
+			users: remoteRecommendationUsers{users}, medicines: remoteRecommendationCatalog{catalog},
+			dictionary: remoteRecommendationCatalog{catalog},
+			cabinets:   do.MustInvoke[cabinet.ICabinetRepository](i),
+			items:      do.MustInvoke[cabinet.ICabinetItemRepository](i),
+		}, nil
+	}
 	return &RecommendationService{
 		users:      do.MustInvoke[user.IUserRepository](i),
 		medicines:  do.MustInvoke[medicine.IMedicineRepository](i),
@@ -89,7 +113,7 @@ func (s *RecommendationService) List(ctx context.Context, cmd *command.ListRecom
 			}
 			for _, item := range stock {
 				med := safe[item.MedicineID]
-				if med == nil || item.Quantity <= 0 || item.DateOfManufacture.AddDate(0, item.ExpireMonths, 0).Format("2006-01-02") < todayKey {
+				if med == nil || item.Quantity <= 0 || item.ExpiryDate().Format("2006-01-02") < todayKey {
 					continue
 				}
 				dosage, frequency := med.CalculateDosage(profile)
