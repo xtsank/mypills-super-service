@@ -93,22 +93,29 @@ func (m *JWTManager) VerifyToken(tokenStr string) (uuid.UUID, bool, error) {
 	}
 
 	if claims, ok := token.Claims.(*UserClaims); ok && token.Valid {
-		if m.lab5 {
-			if claims.Purpose != "access" || claims.AuthVersion < 1 {
-				return uuid.Nil, false, apperrors.ErrUnauthorized
-			}
-			ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
-			defer cancel()
-			state, err := m.store.Session(ctx, claims.UserID)
-			if err != nil {
-				return uuid.Nil, false, apperrors.ErrUnauthorized
-			}
-			if state.Version != claims.AuthVersion || state.Locked || !time.Now().Before(state.Changed.Add(authflow.PasswordLifetime)) {
-				return uuid.Nil, false, apperrors.ErrUnauthorized
-			}
+		if err := m.validateSession(claims); err != nil {
+			return uuid.Nil, false, err
 		}
 		return claims.UserID, claims.IsAdmin, nil
 	}
 
 	return uuid.Nil, false, apperrors.ErrUnauthorized.WithSource()
+}
+
+func (m *JWTManager) validateSession(claims *UserClaims) error {
+	if m.lab5 {
+		if claims.Purpose != "access" || claims.AuthVersion < 1 {
+			return apperrors.ErrUnauthorized
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+		defer cancel()
+		state, err := m.store.Session(ctx, claims.UserID)
+		if err != nil {
+			return apperrors.ErrUnauthorized
+		}
+		if state.Version != claims.AuthVersion || state.Locked || !time.Now().Before(state.Changed.Add(authflow.PasswordLifetime)) {
+			return apperrors.ErrUnauthorized
+		}
+	}
+	return nil
 }

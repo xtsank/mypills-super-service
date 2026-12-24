@@ -199,13 +199,30 @@ def sql_rates(prom, origin, begin, end):
 
 def resources_window(prom, origin, begin, end):
     result = defaultdict(dict)
-    for name in ("cpu_percent", "ram_bytes", "disk_read_bps", "disk_write_bps", "network_rx_bps", "network_tx_bps"):
+    for name in ("cpu_percent", "ram_bytes", "rss_bytes", "cache_bytes", "disk_read_bps", "disk_write_bps", "network_rx_bps", "network_tx_bps"):
         for series in prom.get("series", {}).get(name, []):
             service = series["metric"].get("container_label_com_docker_compose_service", "unknown")
             # Rate windows fully inside a phase; RAM is an instantaneous gauge.
-            lo = begin if name == "ram_bytes" else begin + prom.get("rate_window_seconds", 10)
+            lo = begin if name in ("ram_bytes", "rss_bytes", "cache_bytes") else begin + prom.get("rate_window_seconds", 10)
             values = [float(v) for t,v in series.get("values", []) if origin + lo <= t < origin + end]
             result[service][name] = stats(values)
+    if prom.get("rate_window_seconds") == 4:
+        # Short phases may contain too few evaluations of rate(...[4s]).
+        # Use the CPU counter delta between scrapes inside the phase.
+        rates = defaultdict(list)
+        for series in prom.get("series", {}).get("raw_resources", []):
+            labels = series["metric"]
+            if labels.get("__name__") != "container_cpu_usage_seconds_total":
+                continue
+            service = labels.get("container_label_com_docker_compose_service", "unknown")
+            points = [(float(t), float(v)) for t, v in series.get("values", [])
+                      if origin + begin <= float(t) < origin + end]
+            if len(points) < 2 or points[-1][0] <= points[0][0]:
+                continue
+            delta = sum(b[1] - a[1] if b[1] >= a[1] else b[1] for a, b in zip(points, points[1:]))
+            rates[service].append(100 * delta / (points[-1][0] - points[0][0]))
+        for service, values in rates.items():
+            result[service]["cpu_percent"] = stats([sum(values)])
     return dict(result)
 
 
@@ -280,7 +297,7 @@ def analyze(out):
                         "sql_rates": sql_rates(prom, origin, phase["start"], phase["end"]),
                         "resources": resources_window(prom, origin, phase["start"], phase["end"])})
         if schedule["profile"] == "ramp" and phase["kind"] == "measure":
-            current["evaluation"] = window(data["http"], phase["end"] - (2 if schedule["validation_only"] else 40), phase["end"])
+            current["evaluation"] = window(data["http"], max(phase["start"], phase["end"] - (2 if schedule["validation_only"] else 40)), phase["end"])
             evaluation = current["evaluation"]
             observed_vus = [v for t,v in data["vus"] if evaluation["start"] <= t < evaluation["end"]]
             evaluation["actual_vus"] = stats(observed_vus)

@@ -27,16 +27,7 @@ func (r *PostgresMedicineRepository) hydrateMedicines(ctx context.Context, bases
 	for i, base := range bases {
 		ids[i] = base.ID
 	}
-	selectBatch := func(dest any, query string) error {
-		query, args, err := sqlx.In(query, ids)
-		if err != nil {
-			return appErrors.ErrInternal.WithError(err)
-		}
-		if err := r.db.SelectContext(ctx, dest, sqlx.Rebind(sqlx.DOLLAR, query), args...); err != nil {
-			return appErrors.ErrInternal.WithError(err)
-		}
-		return nil
-	}
+
 	var substances []entity.MedicineSubstanceEntity
 	var dosages []entity.DosageEntity
 	var contra, recommendations []medicineIllness
@@ -49,7 +40,7 @@ func (r *PostgresMedicineRepository) hydrateMedicines(ctx context.Context, bases
 		{&contra, queries.Medicine.BatchContraindications},
 		{&recommendations, queries.Medicine.BatchRecommendations},
 	} {
-		if err := selectBatch(batch.dest, batch.query); err != nil {
+		if err := r.selectMedicineBatch(ctx, ids, batch.dest, batch.query); err != nil {
 			return nil, err
 		}
 	}
@@ -71,6 +62,11 @@ func (r *PostgresMedicineRepository) hydrateMedicines(ctx context.Context, bases
 	for _, link := range recommendations {
 		recommendationsByID[link.MedicineID] = append(recommendationsByID[link.MedicineID], link.IllnessID)
 	}
+	return buildHydratedMedicines(bases, substancesByID, dosagesByID, contraByID, recommendationsByID)
+}
+
+func buildHydratedMedicines(bases []entity.MedicineEntity, substancesByID map[uuid.UUID][]medicine.ActiveSubstance, dosagesByID map[uuid.UUID][]medicine.DosageRule, contraByID, recommendationsByID map[uuid.UUID][]uuid.UUID) ([]*medicine.Medicine, error) {
+	result := make([]*medicine.Medicine, 0, len(bases))
 	for _, base := range bases {
 		subs, doses := substancesByID[base.ID], dosagesByID[base.ID]
 		c, rec := contraByID[base.ID], recommendationsByID[base.ID]
@@ -95,4 +91,15 @@ func (r *PostgresMedicineRepository) hydrateMedicines(ctx context.Context, bases
 		result = append(result, item)
 	}
 	return result, nil
+}
+
+func (r *PostgresMedicineRepository) selectMedicineBatch(ctx context.Context, ids []uuid.UUID, dest any, query string) error {
+	query, args, err := sqlx.In(query, ids)
+	if err != nil {
+		return appErrors.ErrInternal.WithError(err)
+	}
+	if err := r.db.SelectContext(ctx, dest, sqlx.Rebind(sqlx.DOLLAR, query), args...); err != nil {
+		return appErrors.ErrInternal.WithError(err)
+	}
+	return nil
 }

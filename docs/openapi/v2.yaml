@@ -726,6 +726,23 @@ paths:
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/Conflict' }
         '503': { $ref: '#/components/responses/DependencyUnavailable' }
+  /api/v2/restock-list/price:
+    get:
+      tags: [Restock list]
+      operationId: priceRestockList
+      summary: Рассчитать стоимость списка пополнения в одной аптеке
+      description: Количество округляется вверх до целых упаковок. Выбирается самая дешёвая аптека, где доступен весь список. Для пустого списка сумма равна нулю.
+      responses:
+        '200':
+          description: Сумма и стоимость отдельных позиций в рублях.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/RestockPrice' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '422':
+          description: Лекарство не сопоставлено с товаром аптеки либо весь список недоступен в одной аптеке.
+        '502':
+          description: Ошибка или недоступность внешней аптеки.
   /api/v2/restock-list/{id}:
     parameters:
       - { $ref: '#/components/parameters/RestockItemId' }
@@ -1104,6 +1121,25 @@ components:
       required: [items]
       properties:
         items: { type: array, items: { $ref: '#/components/schemas/Recommendation' } }
+    RestockPrice:
+      type: object
+      required: [store_id, currency, items, total]
+      properties:
+        store_id: { type: string, description: Идентификатор выбранной аптеки; для пустого списка пустая строка. }
+        currency: { type: string, enum: [RUB] }
+        total: { type: number, minimum: 0 }
+        items:
+          type: array
+          items:
+            type: object
+            required: [medicine_id, medicine_name, product_id, quantity, unit_price, total]
+            properties:
+              medicine_id: { type: string, format: uuid }
+              medicine_name: { type: string }
+              product_id: { type: string }
+              quantity: { type: integer, minimum: 1 }
+              unit_price: { type: number, minimum: 0 }
+              total: { type: number, minimum: 0 }
     RestockItemCreate:
       type: object
       additionalProperties: false

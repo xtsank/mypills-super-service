@@ -21,7 +21,18 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  quality:
+    name: Go quality checks
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+      - run: make quality
+
   unit:
+    needs: quality
     name: Unit tests
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -151,8 +162,8 @@ jobs:
 
   report:
     name: Allure report
-    needs: [unit, integration, e2e]
-    if: ${{ always() }}
+    needs: [quality, unit, integration, e2e]
+    if: ${{ always() && needs.quality.result == 'success' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:

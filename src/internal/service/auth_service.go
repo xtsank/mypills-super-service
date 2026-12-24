@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	stderrors "errors"
+	"go.opentelemetry.io/otel"
 	"time"
 
 	"github.com/google/uuid"
@@ -52,6 +53,8 @@ func NewAuthService(i do.Injector) (IAuthService, error) {
 }
 
 func (s *AuthService) Register(ctx context.Context, cmd *command.CreateUserCmd) (*res.AuthResDto, error) {
+	ctx, span := otel.Tracer("mypills/service").Start(ctx, "service.AuthService.Register")
+	defer span.End()
 	if err := s.references.validate(ctx, cmd.Illnesses, cmd.Allergies); err != nil {
 		return nil, err
 	}
@@ -105,6 +108,8 @@ func (s *AuthService) Register(ctx context.Context, cmd *command.CreateUserCmd) 
 }
 
 func (s *AuthService) Login(ctx context.Context, cmd *command.LoginUserCmd) (*res.AuthResDto, error) {
+	ctx, span := otel.Tracer("mypills/service").Start(ctx, "service.AuthService.Login")
+	defer span.End()
 	if s.flow != nil {
 		return s.flow.Login(ctx, cmd.Login, cmd.Password)
 	}

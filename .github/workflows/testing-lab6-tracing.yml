@@ -1,0 +1,25 @@
+name: Testing lab 6 tracing
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  traces:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: Check Go quality
+        run: make quality
+      - name: Check tracing and export an OTLP payload
+        run: go test -count=1 ./src/internal/observability ./src/internal/infra/postgres/db
+        env:
+          LAB6_TRACE_ARTIFACT: ${{ runner.temp }}/testing-lab6-traces.pb
+      - uses: actions/upload-artifact@v4
+        with:
+          name: testing-lab6-traces
+          path: ${{ runner.temp }}/testing-lab6-traces.pb
+          if-no-files-found: error

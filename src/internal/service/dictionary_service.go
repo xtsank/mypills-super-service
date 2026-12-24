@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"go.opentelemetry.io/otel"
 	"sort"
 
 	"github.com/samber/do/v2"
@@ -22,10 +23,14 @@ type IDictionaryService interface {
 }
 
 func (s *DictionaryService) ReferenceIndex(ctx context.Context, cmd *command.GetReferenceIndexCmd) (*res.ReferenceIndexDto, error) {
+	ctx, span := otel.Tracer("mypills/service").Start(ctx, "service.DictionaryService.ReferenceIndex")
+	defer span.End()
 	return res.NewReferenceIndexDto(), nil
 }
 
 func (s *DictionaryService) ReferenceList(ctx context.Context, cmd *command.ListReferenceCmd) (*res.ReferencePageDto, error) {
+	ctx, span := otel.Tracer("mypills/service").Start(ctx, "service.DictionaryService.ReferenceList")
+	defer span.End()
 	var items []res.DictionaryItemDto
 	var err error
 	switch cmd.Kind {
@@ -62,26 +67,36 @@ func NewDictionaryService(i do.Injector) (IDictionaryService, error) {
 }
 
 func (s *DictionaryService) ListIllnesses(ctx context.Context) ([]res.DictionaryItemDto, error) {
+	ctx, span := otel.Tracer("mypills/service").Start(ctx, "service.DictionaryService.ListIllnesses")
+	defer span.End()
 	items, err := s.repo.ListIllnesses(ctx)
 	return res.NewDictionaryItems(items), err
 }
 
 func (s *DictionaryService) ListSubstances(ctx context.Context) ([]res.DictionaryItemDto, error) {
+	ctx, span := otel.Tracer("mypills/service").Start(ctx, "service.DictionaryService.ListSubstances")
+	defer span.End()
 	items, err := s.repo.ListSubstances(ctx)
 	return res.NewDictionaryItems(items), err
 }
 
 func (s *DictionaryService) ListForms(ctx context.Context) ([]res.DictionaryItemDto, error) {
+	ctx, span := otel.Tracer("mypills/service").Start(ctx, "service.DictionaryService.ListForms")
+	defer span.End()
 	items, err := s.repo.ListForms(ctx)
 	return res.NewDictionaryItems(items), err
 }
 
 func (s *DictionaryService) ListUnits(ctx context.Context) ([]res.DictionaryItemDto, error) {
+	ctx, span := otel.Tracer("mypills/service").Start(ctx, "service.DictionaryService.ListUnits")
+	defer span.End()
 	items, err := s.repo.ListUnits(ctx)
 	return res.NewDictionaryItems(items), err
 }
 
 func (s *DictionaryService) ListMedicines(ctx context.Context) ([]res.DictionaryItemDto, error) {
+	ctx, span := otel.Tracer("mypills/service").Start(ctx, "service.DictionaryService.ListMedicines")
+	defer span.End()
 	items, err := s.repo.ListMedicines(ctx)
 	return res.NewDictionaryItems(items), err
 }

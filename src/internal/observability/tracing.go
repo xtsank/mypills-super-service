@@ -20,6 +20,9 @@ func Init(ctx context.Context, service string) (func(context.Context) error, err
 	if os.Getenv("OTEL_EXPORTER_OTLP_ENDPOINT") == "" {
 		return func(context.Context) error { return nil }, nil
 	}
+	if service == "" {
+		service = "mypills-api"
+	}
 	exporter, err := otlptracehttp.New(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("initialize tracing: %w", err)
@@ -41,7 +44,7 @@ func Middleware() gin.HandlerFunc {
 		}
 		c.Request = c.Request.WithContext(ctx)
 		c.Next()
-		span.SetAttributes(attribute.String("http.request.method", c.Request.Method), attribute.String("url.path", c.Request.URL.Path), attribute.Int("http.response.status_code", c.Writer.Status()))
+		span.SetAttributes(attribute.String("http.request.method", c.Request.Method), attribute.String("http.route", c.FullPath()), attribute.Int("http.response.status_code", c.Writer.Status()))
 		if c.Writer.Status() >= 500 {
 			span.SetStatus(codes.Error, "server error")
 		}

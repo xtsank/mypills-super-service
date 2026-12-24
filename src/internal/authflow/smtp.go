@@ -56,45 +56,61 @@ func (s SMTP) Send(ctx context.Context, to string, id uuid.UUID, purpose, code s
 	if err := conn.SetDeadline(deadline); err != nil {
 		return err
 	}
-	tlsCfg := &tls.Config{ServerName: s.Host, MinVersion: tls.VersionTLS12}
-	if s.Port == "465" {
-		tlsConn := tls.Client(conn, tlsCfg)
-		if err := tlsConn.HandshakeContext(ctx); err != nil {
-			return err
-		}
-		conn = tlsConn
-	}
-	var client *smtp.Client
-	if s.Port == "587" {
-		client, err = smtp.NewClientStartTLS(conn, tlsCfg)
-		if err != nil {
-			return err
-		}
-	} else {
-		client = smtp.NewClient(conn)
+	client, err := s.connectSMTP(ctx, conn)
+	if err != nil {
+		return err
 	}
 	defer client.Close()
 	client.CommandTimeout = 15 * time.Second
 	client.SubmissionTimeout = 15 * time.Second
+	if err := s.submit(client, from.Address, addr.Address, id, purpose, code); err != nil {
+		return err
+	}
+	return client.Quit()
+}
+
+func (s SMTP) submit(client *smtp.Client, from, to string, id uuid.UUID, purpose, code string) error {
 	if err := client.Auth(sasl.NewPlainClient("", s.Username, s.Password)); err != nil {
 		return err
 	}
-	if err := client.Mail(from.Address, nil); err != nil {
+	if err := client.Mail(from, nil); err != nil {
 		return err
 	}
-	if err := client.Rcpt(addr.Address, nil); err != nil {
+	if err := client.Rcpt(to, nil); err != nil {
 		return err
 	}
 	w, err := client.Data()
 	if err != nil {
 		return err
 	}
-	_, err = fmt.Fprintf(w, "From: %s\r\nTo: %s\r\nSubject: MyPills %s %s\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset=UTF-8\r\n\r\nMyPills %s\r\nChallenge: %s\r\nCode: %s\r\nValid for 5 minutes.\r\n", s.From, addr.Address, purpose, id, purpose, id, code)
+	_, err = fmt.Fprintf(w, "From: %s\r\nTo: %s\r\nSubject: MyPills %s %s\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset=UTF-8\r\n\r\nMyPills %s\r\nChallenge: %s\r\nCode: %s\r\nValid for 5 minutes.\r\n", s.From, to, purpose, id, purpose, id, code)
 	if err != nil {
 		return err
 	}
 	if err := w.Close(); err != nil {
 		return err
 	}
-	return client.Quit()
+	return nil
+}
+
+func (s SMTP) connectSMTP(ctx context.Context, conn net.Conn) (*smtp.Client, error) {
+	tlsCfg := &tls.Config{ServerName: s.Host, MinVersion: tls.VersionTLS12}
+	if s.Port == "465" {
+		tlsConn := tls.Client(conn, tlsCfg)
+		if err := tlsConn.HandshakeContext(ctx); err != nil {
+			return nil, err
+		}
+		conn = tlsConn
+	}
+	var client *smtp.Client
+	var err error
+	if s.Port == "587" {
+		client, err = smtp.NewClientStartTLS(conn, tlsCfg)
+		if err != nil {
+			return nil, err
+		}
+	} else {
+		client = smtp.NewClient(conn)
+	}
+	return client, nil
 }

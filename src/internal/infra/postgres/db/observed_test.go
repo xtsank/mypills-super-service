@@ -15,7 +15,34 @@ import (
 	"github.com/stretchr/testify/require"
 	pgdb "github.com/xtsank/mypills-super-service/src/internal/infra/postgres/db"
 	"github.com/xtsank/mypills-super-service/src/internal/infra/postgres/queries"
+	"go.opentelemetry.io/otel"
+	"go.opentelemetry.io/otel/codes"
+	sdktrace "go.opentelemetry.io/otel/sdk/trace"
+	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 )
+
+func TestDatabaseSpansAreChildrenAndExcludeSQLAndValues(t *testing.T) {
+	db, _, _ := observed(t)
+	previous := otel.GetTracerProvider()
+	recorder := tracetest.NewSpanRecorder()
+	provider := sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(recorder))
+	otel.SetTracerProvider(provider)
+	t.Cleanup(func() { otel.SetTracerProvider(previous); _ = provider.Shutdown(context.Background()) })
+	ctx, parent := provider.Tracer("test").Start(context.Background(), "http")
+	_, err := db.ExecContext(ctx, "INSERT INTO items(id,value) VALUES (?,?)", 1, "private-value")
+	require.NoError(t, err)
+	_, err = db.ExecContext(ctx, "INSERT INTO missing VALUES (?)", "private-value")
+	require.Error(t, err)
+	parent.End()
+	spans := recorder.Ended()
+	require.Len(t, spans, 3)
+	for _, span := range spans[:2] {
+		require.Equal(t, parent.SpanContext().SpanID(), span.Parent().SpanID())
+		require.NotContains(t, span.Name(), "INSERT")
+		require.NotContains(t, span.Attributes(), "private-value")
+	}
+	require.Equal(t, codes.Error, spans[1].Status().Code)
+}
 
 func observed(t *testing.T) (*pgdb.ObservedDB, *sqlx.DB, *prometheus.Registry) {
 	t.Helper()

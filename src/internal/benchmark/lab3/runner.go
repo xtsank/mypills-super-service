@@ -120,42 +120,7 @@ func Run(ctx context.Context, config Config) (err error) {
 	slices.SortFunc(overhead, func(a, b sample) int { return cmp.Compare(a.elapsed, b.elapsed) })
 	report.Overhead = overhead[len(overhead)/2].elapsed
 
-	variants := []string{"sql", "gorm"}
-	for repeat := 1; repeat <= profile.repeats; repeat++ {
-		if repeat > 1 {
-			slices.Reverse(variants)
-		}
-		for _, variant := range variants {
-			for _, scenario := range workload {
-				result := seriesResult{Repeat: repeat, Variant: variant, Scenario: scenario.name}
-				var samples []sample
-				teardown, err := freshDatabase(ctx, admin, seed, func(pool *sql.DB) error {
-					var c catalog = NewSQLCatalog(pool)
-					if variant == "gorm" {
-						orm, err := NewGORMCatalog(pool)
-						if err != nil {
-							return err
-						}
-						c = orm
-					}
-					var measureErr error
-					samples, measureErr = measureSeries(ctx, c, scenario, profile, &result)
-					return measureErr
-				})
-				result.Teardown.Duration = teardown
-				if err != nil {
-					result.Error = err.Error()
-				}
-				report.Series = append(report.Series, result)
-				results = append(results, samples)
-				if err != nil {
-					return fmt.Errorf("repeat %d, %s %s: %w", repeat, variant, result.Scenario, err)
-				}
-				fmt.Printf("repeat %d: %s %s (%d measured)\n", repeat, variant, result.Scenario, result.Measure.Operations)
-			}
-		}
-	}
-	return nil
+	return runSeries(ctx, admin, seed, profile, workload, &report, &results)
 }
 
 func freshDatabase(ctx context.Context, admin *sql.DB, seed *pgx.ConnConfig, run func(*sql.DB) error) (teardown time.Duration, err error) {
@@ -247,4 +212,43 @@ func overlap(reads, writes []sample) bool {
 		}
 	}
 	return false
+}
+
+func runSeries(ctx context.Context, admin *sql.DB, seed *pgx.ConnConfig, profile benchmarkProfile, workload []scenario, report *summary, results *[][]sample) error {
+	variants := []string{"sql", "gorm"}
+	for repeat := 1; repeat <= profile.repeats; repeat++ {
+		if repeat > 1 {
+			slices.Reverse(variants)
+		}
+		for _, variant := range variants {
+			for _, scenario := range workload {
+				result := seriesResult{Repeat: repeat, Variant: variant, Scenario: scenario.name}
+				var samples []sample
+				teardown, err := freshDatabase(ctx, admin, seed, func(pool *sql.DB) error {
+					var c catalog = NewSQLCatalog(pool)
+					if variant == "gorm" {
+						orm, err := NewGORMCatalog(pool)
+						if err != nil {
+							return err
+						}
+						c = orm
+					}
+					var measureErr error
+					samples, measureErr = measureSeries(ctx, c, scenario, profile, &result)
+					return measureErr
+				})
+				result.Teardown.Duration = teardown
+				if err != nil {
+					result.Error = err.Error()
+				}
+				report.Series = append(report.Series, result)
+				*results = append(*results, samples)
+				if err != nil {
+					return fmt.Errorf("repeat %d, %s %s: %w", repeat, variant, result.Scenario, err)
+				}
+				fmt.Printf("repeat %d: %s %s (%d measured)\n", repeat, variant, result.Scenario, result.Measure.Operations)
+			}
+		}
+	}
+	return nil
 }

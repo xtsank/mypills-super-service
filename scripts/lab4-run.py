@@ -47,9 +47,11 @@ def main():
     parser=argparse.ArgumentParser(description=__doc__)
     subs=parser.add_subparsers(dest='action',required=True)
     for action in ('check','build','report'):
-        subs.add_parser(action)
+        subs.add_parser(action).add_argument('--lab6', action='store_true')
     for action in ('analyze','clean'):
-        subs.add_parser(action).add_argument('--run',required=True)
+        command = subs.add_parser(action)
+        command.add_argument('--run',required=True)
+        command.add_argument('--lab6',action='store_true')
     load=subs.add_parser('run')
     profile=os.getenv('LAB4_PROFILE','ramp')
     load.add_argument('--profile',choices=RUN_PROFILES,default='ramp' if profile=='full' else profile)
@@ -61,10 +63,29 @@ def main():
     load.add_argument('--start-vus',type=int,help='Начальное число VU для ramp-linear')
     load.add_argument('--end-vus',type=int,help='Конечное число VU для ramp-linear (до 2000)')
     load.add_argument('--duration',type=int,help='Длительность ramp-linear в секундах, без прогрева')
+    load.add_argument('--measure-seconds',type=int,help='Длительность измерения короткого steady')
+    load.add_argument('--warmup-seconds',type=int,help='Длительность прогрева короткого steady')
+    load.add_argument('--grace-seconds',type=int,help='Время завершения сессий короткого steady')
     load.add_argument('--k6-memory-mib',type=int,default=768,help='Лимит памяти генератора в МиБ')
     load.add_argument('--validation',action='store_true',default=os.getenv('LAB4_VALIDATION')=='1')
     load.add_argument('--port',type=int,default=18440)
+    load.add_argument('--lab6',action='store_true',help='Сохранять отдельный прогон ЛР №6')
+    load.add_argument('--series',default=None,help='Идентификатор серии ЛР №6')
+    load.add_argument('--batch',default=None,help='Общий идентификатор повторов')
+    load.add_argument('--cycle',type=int,default=None,help='Номер цикла повторов')
+    load.add_argument('--tracing',choices=('on','off'),default='off')
+    load.add_argument('--log-level',choices=('info','debug'),default='info')
     args=parser.parse_args()
+    if args.action == 'run' and args.profile == 'lab6-remaining' and not args.lab6:
+        parser.error('Профиль lab6-remaining доступен только с --lab6')
+    if args.action == 'run' and not args.lab6 and any(getattr(args, name) is not None for name in ('measure_seconds', 'warmup_seconds', 'grace_seconds')):
+        parser.error('Короткие настройки доступны только с --lab6')
+    if getattr(args, 'lab6', False):
+        os.environ['LAB6_EXPERIMENT']='1'
+        os.environ['LAB6_LOG_LEVEL']=getattr(args, 'log_level', 'info')
+        os.environ['LAB6_TRACING']=getattr(args, 'tracing', 'off')
+    elif args.action == 'run' and (args.tracing != 'off' or args.log_level != 'info'):
+        parser.error('Для настроек трассировки и логирования укажите --lab6')
     if args.action=='check':
         runner.check()
     elif args.action=='build':

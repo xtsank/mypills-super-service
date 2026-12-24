@@ -59,3 +59,10 @@ datasources:
     access: proxy
     url: http://lab5-loki:3100
     editable: false
+
+  - name: Testing Lab6 Tempo
+    uid: testing-lab6-tempo
+    type: tempo
+    access: proxy
+    url: http://lab6-tempo:3200
+    editable: false

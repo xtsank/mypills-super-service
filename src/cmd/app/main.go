@@ -1,3 +1,5 @@
+//go:build !lab6_cabinets && !lab6_catalog && !lab6_users
+
 package main
 
 import "os"

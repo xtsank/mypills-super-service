@@ -271,3 +271,10 @@ web6-check-full:
 	docker compose -p "$$WEB6_PROJECT" -f docker-compose.lab6.yaml exec -T gateway nginx -t
 	python3 scripts/check_web6.py --project "$$WEB6_PROJECT" --base "$$WEB6_BASE_URL" --readers --admin --failure --replica-lag
 	python3 scripts/check_web6_observability.py --base "$$WEB6_BASE_URL"
+
+.PHONY: quality install-hooks
+quality:
+	@sh scripts/quality/run.sh
+
+install-hooks:
+	@sh scripts/install-hooks.sh

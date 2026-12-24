@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"go.opentelemetry.io/otel"
 	"os"
 	"sort"
 	"time"
@@ -60,6 +61,8 @@ func (s *CabinetItemsService) ensureOwner(ctx context.Context, userID, cabinetID
 }
 
 func (s *CabinetItemsService) List(ctx context.Context, cmd *command.ListCabinetItemsCmd) (*res.CabinetItemsPageDto, error) {
+	ctx, span := otel.Tracer("mypills/service").Start(ctx, "service.CabinetItemsService.List")
+	defer span.End()
 	if err := cabinet.ValidateExpiryFilter(cmd.ExpiresWithinDays, cmd.Expired); err != nil {
 		return nil, err
 	}
@@ -73,24 +76,7 @@ func (s *CabinetItemsService) List(ctx context.Context, cmd *command.ListCabinet
 	now := time.Now()
 	today := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, now.Location())
 	todayKey := today.Format("2006-01-02")
-	filtered := make([]cabinet.Item, 0, len(items))
-	for _, item := range items {
-		if cmd.ID != nil && item.ID != *cmd.ID {
-			continue
-		}
-		if cmd.LowStock && item.Quantity > item.MinimumQuantity {
-			continue
-		}
-		expires := item.ExpiryDate()
-		expiryKey := expires.Format("2006-01-02")
-		if cmd.Expired && expiryKey >= todayKey {
-			continue
-		}
-		if cmd.ExpiresWithinDays != nil && (expiryKey < todayKey || expiryKey > today.AddDate(0, 0, *cmd.ExpiresWithinDays).Format("2006-01-02")) {
-			continue
-		}
-		filtered = append(filtered, item)
-	}
+	filtered := filterCabinetItems(items, cmd, today, todayKey)
 	sort.Slice(filtered, func(i, j int) bool {
 		a := filtered[i].ExpiryDate()
 		b := filtered[j].ExpiryDate()
@@ -107,6 +93,8 @@ func (s *CabinetItemsService) List(ctx context.Context, cmd *command.ListCabinet
 }
 
 func (s *CabinetItemsService) Create(ctx context.Context, cmd *command.CreateCabinetItemCmd) (*res.CabinetItemDto, error) {
+	ctx, span := otel.Tracer("mypills/service").Start(ctx, "service.CabinetItemsService.Create")
+	defer span.End()
 	if err := s.ensureOwner(ctx, cmd.UserID, cmd.CabinetID); err != nil {
 		return nil, err
 	}
@@ -130,6 +118,8 @@ func (s *CabinetItemsService) Create(ctx context.Context, cmd *command.CreateCab
 }
 
 func (s *CabinetItemsService) Update(ctx context.Context, cmd *command.UpdateCabinetItemCmd) (*res.CabinetItemDto, error) {
+	ctx, span := otel.Tracer("mypills/service").Start(ctx, "service.CabinetItemsService.Update")
+	defer span.End()
 	if err := s.ensureOwner(ctx, cmd.UserID, cmd.CabinetID); err != nil {
 		return nil, err
 	}
@@ -151,6 +141,8 @@ func (s *CabinetItemsService) Update(ctx context.Context, cmd *command.UpdateCab
 }
 
 func (s *CabinetItemsService) Delete(ctx context.Context, cmd *command.DeleteCabinetItemCmd) error {
+	ctx, span := otel.Tracer("mypills/service").Start(ctx, "service.CabinetItemsService.Delete")
+	defer span.End()
 	if err := s.ensureOwner(ctx, cmd.UserID, cmd.CabinetID); err != nil {
 		return err
 	}
@@ -162,4 +154,30 @@ func (s *CabinetItemsService) Delete(ctx context.Context, cmd *command.DeleteCab
 		return apperrors.ErrCabinetItemNotFound.WithSource()
 	}
 	return s.items.Delete(ctx, cmd.UserID, cmd.CabinetID, cmd.ItemID)
+}
+
+func filterCabinetItems(items []cabinet.Item, cmd *command.ListCabinetItemsCmd, today time.Time, todayKey string) []cabinet.Item {
+	filtered := make([]cabinet.Item, 0, len(items))
+	for _, item := range items {
+		if cmd.ID != nil && item.ID != *cmd.ID {
+			continue
+		}
+		if cmd.LowStock && item.Quantity > item.MinimumQuantity {
+			continue
+		}
+		expires := item.ExpiryDate()
+		expiryKey := expires.Format("2006-01-02")
+		if cmd.Expired && expiryKey >= todayKey {
+			continue
+		}
+		if outsideExpiryWindow(cmd.ExpiresWithinDays, expiryKey, todayKey, today) {
+			continue
+		}
+		filtered = append(filtered, item)
+	}
+	return filtered
+}
+
+func outsideExpiryWindow(days *int, expiryKey, todayKey string, today time.Time) bool {
+	return days != nil && (expiryKey < todayKey || expiryKey > today.AddDate(0, 0, *days).Format("2006-01-02"))
 }

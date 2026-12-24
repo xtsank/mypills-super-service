@@ -17,4 +17,3 @@ func NewDictionaryItems(items []dictionary.Item) []DictionaryItemDto {
 	}
 	return res
 }
-

@@ -15,4 +15,3 @@ var Dictionary = DictionaryQueries{
 	ListUnits:      `SELECT id, name FROM Unit ORDER BY name`,
 	ListMedicines:  `SELECT id, name FROM Medicine ORDER BY name`,
 }
-

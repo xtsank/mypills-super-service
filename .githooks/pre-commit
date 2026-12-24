@@ -1,0 +1,14 @@
+#!/bin/sh
+set -eu
+
+repo_root=$(git rev-parse --show-toplevel)
+tmp_root=$(mktemp -d "${TMPDIR:-/tmp}/mypills-pre-commit.XXXXXX")
+trap 'rm -rf "$tmp_root"' EXIT HUP INT TERM
+
+git -C "$repo_root" checkout-index --all --prefix="$tmp_root/"
+# Go may invoke Git while inspecting the isolated snapshot.
+unset $(git -C "$repo_root" rev-parse --local-env-vars)
+
+printf '%s\n' 'Running quality checks against staged files...'
+cd "$tmp_root"
+sh scripts/quality/run.sh

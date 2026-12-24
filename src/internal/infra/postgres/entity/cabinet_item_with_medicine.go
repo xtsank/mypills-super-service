@@ -15,4 +15,3 @@ type CabinetItemWithMedicineEntity struct {
 	Quantity          float32   `db:"quantity"`
 	ExpiresAt         time.Time `db:"expires_at"`
 }
-

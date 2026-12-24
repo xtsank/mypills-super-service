@@ -5,6 +5,9 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/samber/do/v2"
+	"github.com/xtsank/mypills-super-service/src/internal/domain/restock"
+	apperrors "github.com/xtsank/mypills-super-service/src/internal/errors"
+	"github.com/xtsank/mypills-super-service/src/internal/pharmacy"
 	"github.com/xtsank/mypills-super-service/src/internal/service"
 	"github.com/xtsank/mypills-super-service/src/internal/service/command"
 	"github.com/xtsank/mypills-super-service/src/internal/transport/dto/req"
@@ -24,6 +27,7 @@ func (h *RestockHandler) RegisterRoutes(rg *gin.RouterGroup) {
 	restock := rg.Group("/restock-list")
 	{
 		restock.GET("", h.List)
+		restock.GET("/price", h.Price)
 		restock.POST("", h.Create)
 		restock.PATCH("/:id", h.Update)
 		restock.DELETE("/:id", h.Delete)
@@ -107,4 +111,43 @@ func (h *RestockHandler) Delete(c *gin.Context) {
 		return
 	}
 	c.Status(http.StatusNoContent)
+}
+
+// Price calculates the cost of the authenticated user's entire restock list.
+func (h *RestockHandler) Price(c *gin.Context) {
+	userID, ok := requestUserID(c)
+	if !ok {
+		return
+	}
+	client, err := pharmacy.FromEnv()
+	if err != nil {
+		_ = c.Error(pharmacy.ErrUnavailable.WithError(err))
+		return
+	}
+	const limit = 100
+	items := []restock.Item{}
+	for offset := 0; ; offset += limit {
+		page, err := h.restockService.List(c.Request.Context(), command.NewListRestockCmd(userID, nil, limit, offset))
+		if err != nil {
+			_ = c.Error(err)
+			return
+		}
+		for _, item := range page.Items {
+			items = append(items, restock.Item{MedicineID: item.MedicineID, MedicineName: item.MedicineName, DesiredQuantity: item.DesiredQuantity})
+		}
+		if offset+len(page.Items) >= page.Total {
+			break
+		}
+		if len(page.Items) == 0 {
+			_ = c.Error(apperrors.ErrInternal.WithSource())
+			return
+		}
+	}
+	result, err := client.Price(c.Request.Context(), items)
+	if err != nil {
+		_ = c.Error(err)
+		return
+	}
+	c.Set(middleware.ResponsePayloadKey, result)
+	c.Set(middleware.ResponseStatusKey, http.StatusOK)
 }

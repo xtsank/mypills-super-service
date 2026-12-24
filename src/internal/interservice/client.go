@@ -34,7 +34,7 @@ func (c Client) Do(req *http.Request) (*http.Response, error) {
 		client = http.DefaultClient
 	}
 	attempts := 1
-	if req.Method == http.MethodGet || req.Method == http.MethodHead {
+	if isSafeMethod(req.Method) {
 		attempts = 2
 	}
 	for attempt := 0; attempt < attempts; attempt++ {
@@ -48,23 +48,39 @@ func (c Client) Do(req *http.Request) (*http.Response, error) {
 			}
 			continue
 		}
-		if attempt+1 < attempts && (response.StatusCode == http.StatusBadGateway || response.StatusCode == http.StatusServiceUnavailable || response.StatusCode == http.StatusGatewayTimeout) {
+		if shouldRetry(attempt, attempts, response.StatusCode) {
 			_, _ = io.Copy(io.Discard, io.LimitReader(response.Body, 4096))
 			_ = response.Body.Close()
 			continue
 		}
-		// The request context must remain live while callers read the response.
-		// Buffer the response under the same deadline before releasing it.
-		body, err := io.ReadAll(io.LimitReader(response.Body, maxResponseBytes+1))
-		_ = response.Body.Close()
+		body, err := readResponse(response)
 		if err != nil {
-			return nil, fmt.Errorf("interservice response: %w", err)
+			return nil, err
 		}
-		if len(body) > maxResponseBytes {
-			return nil, fmt.Errorf("interservice response exceeds %d bytes", maxResponseBytes)
-		}
+
 		response.Body = io.NopCloser(bytes.NewReader(body))
 		return response, nil
 	}
 	return nil, errors.New("interservice request: no attempts")
+}
+
+func transientStatus(code int) bool {
+	return code == http.StatusBadGateway || code == http.StatusServiceUnavailable || code == http.StatusGatewayTimeout
+}
+
+func readResponse(response *http.Response) ([]byte, error) {
+	body, err := io.ReadAll(io.LimitReader(response.Body, maxResponseBytes+1))
+	_ = response.Body.Close()
+	if err != nil {
+		return nil, fmt.Errorf("interservice response: %w", err)
+	}
+	if len(body) > maxResponseBytes {
+		return nil, fmt.Errorf("interservice response exceeds %d bytes", maxResponseBytes)
+	}
+	return body, nil
+}
+
+func isSafeMethod(method string) bool { return method == http.MethodGet || method == http.MethodHead }
+func shouldRetry(attempt, attempts, code int) bool {
+	return attempt+1 < attempts && transientStatus(code)
 }

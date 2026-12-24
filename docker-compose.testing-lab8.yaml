@@ -1,0 +1,68 @@
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: lab8
+      POSTGRES_PASSWORD: lab8-test-only
+      POSTGRES_DB: lab8
+    volumes:
+      - ./src/internal/infra/postgres/init/init.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro
+      - ./tests/fixtures/e2e_seed.sql:/docker-entrypoint-initdb.d/02-catalog.sql:ro
+    healthcheck:
+      test: [CMD-SHELL, pg_isready -U lab8 -d lab8]
+      interval: 2s
+      timeout: 2s
+      retries: 30
+  pharmacy:
+    image: python:3.13-alpine
+    command: [python, /lab8/mock.py]
+    volumes:
+      - ./lab8:/lab8:ro
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile.lab4
+    environment:
+      DB_HOST: db
+      DB_PORT: "5432"
+      DB_USER: lab8
+      DB_PASSWORD: lab8-test-only
+      DB_NAME: lab8
+      SECRET_KEY: lab8-test-only-signing-key
+      SERVER_PORT: "8080"
+      TOKEN_DURATION: "86400"
+      LOG_FILE: /tmp/mypills.log
+      LOG_LEVEL: info
+      PHARMACY_BASE_URL: http://pharmacy:8080
+      PHARMACY_PRODUCT_MAPPING: '{"00000000-0000-4000-8000-000000000042":"d6301e38-a13a-11e4-96bc-00215e3604a4","00000000-0000-4000-8000-000000000043":"40611117-5496-11e4-88ae-00215e3604a4"}'
+    depends_on:
+      db: {condition: service_healthy}
+      pharmacy: {condition: service_started}
+    healthcheck:
+      test: [CMD, wget, -q, -O, /dev/null, 'http://127.0.0.1:8080/ready']
+      interval: 2s
+      timeout: 2s
+      retries: 30
+      start_period: 10s
+  e2e:
+    image: python:3.13-alpine
+    profiles: [test]
+    command: [python, /lab8/e2e.py]
+    volumes:
+      - ./lab8:/lab8:ro
+    depends_on:
+      app: {condition: service_healthy}
+  k6:
+    image: grafana/k6:1.6.1
+    profiles: [load]
+    user: "${LAB8_UID:-0}:${LAB8_GID:-0}"
+    command: [run, --summary-export, /results/summary.json, /lab8/load.js]
+    environment:
+      LAB8_VUS: ${LAB8_VUS:-64}
+      LAB8_DURATION: ${LAB8_DURATION:-600s}
+      LAB8_WARMUP: ${LAB8_WARMUP:-30s}
+    volumes:
+      - ./lab8:/lab8:ro
+      - ${LAB8_RESULTS_DIR:-./lab8/results}:/results
+    depends_on:
+      app: {condition: service_healthy}

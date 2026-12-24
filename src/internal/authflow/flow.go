@@ -149,24 +149,17 @@ func (s *Service) Verify(ctx context.Context, id uuid.UUID, code string, owner u
 		if err != nil {
 			return err
 		}
-		if c == nil || c.Purpose == "password_change" || c.Used || c.Attempts >= MaxAttempts || !s.Now().Before(c.Expires) || c.Version != u.Version {
+		if !s.validChallenge(c, u) {
 			return ErrCode
 		}
 		if c.Purpose == "login" && u.Locked {
 			return ErrLocked
 		}
-		if len(code) != 6 || !hmac.Equal([]byte(c.Digest), []byte(s.digest(id, code))) {
-			c.Attempts++
-			if err := tx.SaveChallenge(c); err != nil {
-				return err
-			}
-			return ErrCode
-		}
-		c.Used = true
-		if err := tx.SaveChallenge(c); err != nil {
+		if err := s.consumeCode(tx, c, id, code); err != nil {
 			return err
 		}
-		if c.Purpose == "recovery" || !s.Now().Before(u.Changed.Add(PasswordLifetime)) {
+
+		if s.needsPasswordChange(c, u) {
 			grant := &Challenge{ID: uuid.New(), Purpose: "password_change", Created: s.Now(), Expires: s.Now().Add(CodeLifetime), Version: u.Version}
 			if err := tx.SaveChallenge(grant); err != nil {
 				return err
@@ -183,17 +176,7 @@ func (s *Service) Verify(ctx context.Context, id uuid.UUID, code string, owner u
 		return nil, err
 	}
 	if authenticated != nil {
-		u, err := s.Users.FindByID(ctx, authenticated.ID)
-		if err != nil {
-			return nil, err
-		}
-		// Sign with the version captured while consuming the code: a concurrent
-		// password reset must not turn this old authentication into a new session.
-		token, err := s.Token(authenticated.ID, authenticated.IsAdmin, authenticated.Version)
-		if err != nil {
-			return nil, err
-		}
-		result = res.NewAuthResDto(u, token)
+		return s.authenticatedResult(ctx, authenticated)
 	}
 	return result, nil
 }
@@ -221,4 +204,43 @@ func (s *Service) ChangePassword(ctx context.Context, id, owner uuid.UUID, passw
 		u.Version++
 		return tx.Invalidate()
 	})
+}
+
+func (s *Service) validChallenge(c *Challenge, u *State) bool {
+	return c != nil && c.Purpose != "password_change" && !c.Used && c.Attempts < MaxAttempts && s.Now().Before(c.Expires) && c.Version == u.Version
+}
+func (s *Service) validCode(c *Challenge, id uuid.UUID, code string) bool {
+	return len(code) == 6 && hmac.Equal([]byte(c.Digest), []byte(s.digest(id, code)))
+}
+func (s *Service) needsPasswordChange(c *Challenge, u *State) bool {
+	return c.Purpose == "recovery" || !s.Now().Before(u.Changed.Add(PasswordLifetime))
+}
+
+func (s *Service) authenticatedResult(ctx context.Context, authenticated *State) (*res.AuthResDto, error) {
+	u, err := s.Users.FindByID(ctx, authenticated.ID)
+	if err != nil {
+		return nil, err
+	}
+	// Sign with the version captured while consuming the code: a concurrent
+	// password reset must not turn this old authentication into a new session.
+	token, err := s.Token(authenticated.ID, authenticated.IsAdmin, authenticated.Version)
+	if err != nil {
+		return nil, err
+	}
+	return res.NewAuthResDto(u, token), nil
+}
+
+func (s *Service) consumeCode(tx Transaction, c *Challenge, id uuid.UUID, code string) error {
+	if !s.validCode(c, id, code) {
+		c.Attempts++
+		if err := tx.SaveChallenge(c); err != nil {
+			return err
+		}
+		return ErrCode
+	}
+	c.Used = true
+	if err := tx.SaveChallenge(c); err != nil {
+		return err
+	}
+	return nil
 }

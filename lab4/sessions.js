@@ -83,7 +83,9 @@ export function runSession(phase = 'measure') {
   let token;
   function action(method, path, payload, operation, validate, accept = () => {}) {
     businessSequence++;
-    const error = injectedKind(businessSequence, percent);
+    const phaseName = typeof phase === 'function' ? phase() : phase;
+    const phasePercent = phaseName === 'steady-errors10' ? 10 : phaseName === 'steady-errors20' ? 20 : percent;
+    const error = injectedKind(businessSequence, phasePercent);
     let body;
     if (error === 'missing_token') {
       body = tracked('GET', '/api/v2/users/me', null, null, error, 401,
