@@ -1,0 +1,682 @@
+{
+  "uid": "mypills-web6",
+  "title": "MyPills · WebLab 6",
+  "schemaVersion": 40,
+  "version": 2,
+  "tags": [
+    "mypills",
+    "weblab6"
+  ],
+  "refresh": "10s",
+  "time": {
+    "from": "now-15m",
+    "to": "now"
+  },
+  "panels": [
+    {
+      "id": 1,
+      "title": "Доступность API и PostgreSQL",
+      "type": "stat",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "lab6-prometheus"
+      },
+      "gridPos": {
+        "h": 9,
+        "w": 24,
+        "x": 0,
+        "y": 0
+      },
+      "targets": [
+        {
+          "expr": "label_replace(up{job=\"mypills-lab6\"}, \"display\", \"$1\", \"instance\", \"(.*):8081\") or label_replace(pg_up{job=\"lab6-postgres\"}, \"display\", \"$1\", \"node\", \"(.*)\") or label_replace(up{job=\"lab6-postgres\"} * 0, \"display\", \"$1\", \"node\", \"(.*)\")",
+          "refId": "A",
+          "legendFormat": "{{display}}",
+          "range": false,
+          "instant": true,
+          "datasource": {
+            "type": "prometheus",
+            "uid": "lab6-prometheus"
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "min": 0,
+          "noValue": "Нет данных",
+          "max": 1,
+          "mappings": [
+            {
+              "type": "value",
+              "options": {
+                "0": {
+                  "text": "Недоступен",
+                  "color": "red"
+                },
+                "1": {
+                  "text": "Доступен",
+                  "color": "green"
+                }
+              }
+            }
+          ],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "red",
+                "value": null
+              },
+              {
+                "color": "green",
+                "value": 1
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "description": "Зелёный: доступен. Красный: нет ответа или нет соединения экспортера с PostgreSQL.",
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "textMode": "value_and_name",
+        "colorMode": "background",
+        "graphMode": "none",
+        "orientation": "auto"
+      }
+    },
+    {
+      "id": 2,
+      "title": "Запросов в секунду по экземплярам",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "lab6-prometheus"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 9
+      },
+      "targets": [
+        {
+          "expr": "sum by (instance) (rate(mypills_http_request_duration_seconds_count{job=\"mypills-lab6\",route=~\"/api/v2/.*\"}[$__rate_interval]))",
+          "refId": "A",
+          "legendFormat": "{{instance}}",
+          "range": true,
+          "instant": false,
+          "datasource": {
+            "type": "prometheus",
+            "uid": "lab6-prometheus"
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "reqps",
+          "min": 0,
+          "noValue": "Нет запросов",
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 2,
+            "showPoints": "never",
+            "spanNulls": false
+          }
+        },
+        "overrides": []
+      },
+      "description": "Средняя интенсивность API за короткое окно. Ноль без нагрузки ожидаем.",
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "lastNotNull"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      }
+    },
+    {
+      "id": 3,
+      "title": "p95 успешных GET",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "lab6-prometheus"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 9
+      },
+      "targets": [
+        {
+          "expr": "histogram_quantile(0.95, sum by (le) (rate(mypills_http_request_duration_seconds_bucket{job=\"mypills-lab6\",method=\"GET\",route=~\"/api/v2/.*\",status=\"200\"}[$__rate_interval])))",
+          "refId": "A",
+          "legendFormat": "Все сервисы",
+          "range": true,
+          "instant": false,
+          "datasource": {
+            "type": "prometheus",
+            "uid": "lab6-prometheus"
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "min": 0,
+          "noValue": "Нет запросов",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "red",
+                "value": 1
+              }
+            ]
+          },
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 2,
+            "spanNulls": false,
+            "showPoints": "always",
+            "pointSize": 4
+          }
+        },
+        "overrides": []
+      },
+      "description": "95% успешных GET укладываются в указанное время. Выберите вид чтений сверху. Без запросов p95 не определён.",
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "lastNotNull"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      }
+    },
+    {
+      "id": 4,
+      "title": "Доля ответов 5xx",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "lab6-prometheus"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 17
+      },
+      "targets": [
+        {
+          "expr": "(sum(rate(mypills_http_request_duration_seconds_count{job=\"mypills-lab6\",route=~\"/api/v2/.*\",status=~\"5..\"}[$__rate_interval])) or vector(0)) / clamp_min((sum(rate(mypills_http_request_duration_seconds_count{job=\"mypills-lab6\",route=~\"/api/v2/.*\"}[$__rate_interval])) or vector(0)),1e-12)",
+          "refId": "A",
+          "legendFormat": "Все сервисы",
+          "range": true,
+          "instant": false,
+          "datasource": {
+            "type": "prometheus",
+            "uid": "lab6-prometheus"
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "min": 0,
+          "noValue": "Нет запросов",
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 2,
+            "showPoints": "never",
+            "spanNulls": false
+          },
+          "max": 1
+        },
+        "overrides": []
+      },
+      "description": "Доля HTTP 5xx среди всех API-запросов. Прямой POST на читатель в демо тоже считается 5xx. Без трафика отображается 0%.",
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "lastNotNull"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      }
+    },
+    {
+      "id": 5,
+      "title": "Доли чтений за выбранный период",
+      "type": "bargauge",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "lab6-prometheus"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 17
+      },
+      "targets": [
+        {
+          "expr": "sum by (instance) (increase(mypills_http_request_duration_seconds_count{job=\"mypills-lab6\",method=\"GET\",route=~\"/api/v2/.*\",status=\"200\"}[$__range])) / clamp_min(sum(increase(mypills_http_request_duration_seconds_count{job=\"mypills-lab6\",method=\"GET\",route=~\"/api/v2/.*\",status=\"200\"}[$__range])),1)",
+          "refId": "A",
+          "legendFormat": "{{instance}}",
+          "range": false,
+          "instant": true,
+          "datasource": {
+            "type": "prometheus",
+            "uid": "lab6-prometheus"
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "min": 0,
+          "noValue": "Нет запросов",
+          "max": 1
+        },
+        "overrides": []
+      },
+      "description": "Доли успешных GET за весь выбранный период. В каждой тройке ожидается 50% / 25% / 25%. Cookie зеркала и сторонние запросы меняют распределение.",
+      "options": {
+        "orientation": "horizontal",
+        "displayMode": "basic",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "showUnfilled": true
+      }
+    },
+    {
+      "id": 6,
+      "title": "Время ожидания соединений с БД",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "lab6-prometheus"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 25
+      },
+      "targets": [
+        {
+          "expr": "rate(go_sql_wait_duration_seconds_total{job=\"mypills-lab6\"}[$__rate_interval])",
+          "refId": "A",
+          "legendFormat": "{{instance}}",
+          "range": true,
+          "instant": false,
+          "datasource": {
+            "type": "prometheus",
+            "uid": "lab6-prometheus"
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "min": 0,
+          "noValue": "Нет запросов",
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 2,
+            "showPoints": "never",
+            "spanNulls": false
+          }
+        },
+        "overrides": []
+      },
+      "description": "Суммарное время ожидания свободного соединения за секунду. Ноль означает, что запросы не ждали соединений.",
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "lastNotNull"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      }
+    },
+    {
+      "id": 7,
+      "title": "Ожиданий соединения с БД в секунду",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "lab6-prometheus"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 25
+      },
+      "targets": [
+        {
+          "expr": "rate(go_sql_wait_count_total{job=\"mypills-lab6\"}[$__rate_interval])",
+          "refId": "A",
+          "legendFormat": "{{instance}}",
+          "range": true,
+          "instant": false,
+          "datasource": {
+            "type": "prometheus",
+            "uid": "lab6-prometheus"
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "min": 0,
+          "noValue": "Нет запросов",
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 2,
+            "showPoints": "never",
+            "spanNulls": false
+          }
+        },
+        "overrides": []
+      },
+      "description": "Количество ожиданий свободного соединения в секунду. При текущей небольшой нагрузке ноль ожидаем.",
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "lastNotNull"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      }
+    },
+    {
+      "id": 8,
+      "title": "Лимиты соединений с БД",
+      "type": "bargauge",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "lab6-prometheus"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 33
+      },
+      "targets": [
+        {
+          "expr": "go_sql_max_open_connections{job=\"mypills-lab6\"}",
+          "refId": "A",
+          "legendFormat": "{{instance}}",
+          "range": false,
+          "instant": true,
+          "datasource": {
+            "type": "prometheus",
+            "uid": "lab6-prometheus"
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "min": 0,
+          "noValue": "Нет данных",
+          "decimals": 0
+        },
+        "overrides": []
+      },
+      "description": "Настроенный максимум открытых соединений каждого API в конце выбранного интервала.",
+      "options": {
+        "orientation": "horizontal",
+        "displayMode": "basic",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "showUnfilled": true
+      }
+    },
+    {
+      "id": 9,
+      "title": "Логи пользователей и доступа",
+      "type": "logs",
+      "datasource": {
+        "type": "loki",
+        "uid": "lab6-loki"
+      },
+      "gridPos": {
+        "h": 9,
+        "w": 12,
+        "x": 0,
+        "y": 41
+      },
+      "targets": [
+        {
+          "expr": "{job=\"mypills-lab6\", service=~\"users-.*\"} | json | path != \"/ready\" | path != \"/metrics\"",
+          "refId": "A",
+          "queryType": "range",
+          "datasource": {
+            "type": "loki",
+            "uid": "lab6-loki"
+          },
+          "legendFormat": "{{service}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "options": {
+        "showTime": true,
+        "sortOrder": "Descending"
+      },
+      "description": "Журналы всех шести экземпляров сервиса; служебные проверки исключены."
+    },
+    {
+      "id": 12,
+      "title": "Логи каталога лекарств",
+      "type": "logs",
+      "datasource": {
+        "type": "loki",
+        "uid": "lab6-loki"
+      },
+      "gridPos": {
+        "h": 9,
+        "w": 12,
+        "x": 12,
+        "y": 41
+      },
+      "targets": [
+        {
+          "expr": "{job=\"mypills-lab6\", service=~\"catalog-.*\"} | json | path != \"/ready\" | path != \"/metrics\"",
+          "refId": "A",
+          "queryType": "range",
+          "datasource": {
+            "type": "loki",
+            "uid": "lab6-loki"
+          },
+          "legendFormat": "{{service}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "options": {
+        "showTime": true,
+        "sortOrder": "Descending"
+      },
+      "description": "Журналы всех шести экземпляров сервиса; служебные проверки исключены."
+    },
+    {
+      "id": 13,
+      "title": "Логи аптечек и рекомендаций",
+      "type": "logs",
+      "datasource": {
+        "type": "loki",
+        "uid": "lab6-loki"
+      },
+      "gridPos": {
+        "h": 9,
+        "w": 12,
+        "x": 0,
+        "y": 50
+      },
+      "targets": [
+        {
+          "expr": "{job=\"mypills-lab6\", service=~\"cabinets-.*\"} | json | path != \"/ready\" | path != \"/metrics\"",
+          "refId": "A",
+          "queryType": "range",
+          "datasource": {
+            "type": "loki",
+            "uid": "lab6-loki"
+          },
+          "legendFormat": "{{service}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "options": {
+        "showTime": true,
+        "sortOrder": "Descending"
+      },
+      "description": "Журналы всех шести экземпляров сервиса; служебные проверки исключены."
+    },
+    {
+      "id": 10,
+      "title": "Маршрутизация Nginx",
+      "type": "logs",
+      "datasource": {
+        "type": "loki",
+        "uid": "lab6-loki"
+      },
+      "gridPos": {
+        "h": 9,
+        "w": 12,
+        "x": 12,
+        "y": 50
+      },
+      "targets": [
+        {
+          "expr": "{job=\"mypills-nginx\"} | json | path !~ \"^/monitoring.*\"",
+          "refId": "A",
+          "queryType": "range",
+          "datasource": {
+            "type": "loki",
+            "uid": "lab6-loki"
+          },
+          "legendFormat": "Все сервисы"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "options": {
+        "showTime": true,
+        "sortOrder": "Descending"
+      },
+      "description": "Выбор upstream для запросов через Nginx."
+    },
+    {
+      "id": 11,
+      "title": "Последние трассировки",
+      "description": "Трассы текущего интервала. Выберите TraceID для просмотра в Explore. Если запросов не было, выполните действие в приложении.",
+      "type": "table",
+      "gridPos": {
+        "h": 11,
+        "w": 24,
+        "x": 0,
+        "y": 59
+      },
+      "datasource": {
+        "type": "tempo",
+        "uid": "lab6-tempo"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "tempo",
+            "uid": "lab6-tempo"
+          },
+          "queryType": "traceql",
+          "query": "{}",
+          "limit": 20
+        }
+      ],
+      "options": {
+        "showHeader": true
+      }
+    }
+  ],
+  "links": [
+    {
+      "title": "Поиск трасс и журналов",
+      "url": "/monitoring/explore",
+      "type": "link",
+      "targetBlank": false
+    }
+  ]
+}

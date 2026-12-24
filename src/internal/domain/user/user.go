@@ -87,9 +87,14 @@ func (u *User) UpdateProfile(email *string, sex *bool, weight, age *int,
 	if age != nil && (*age < 1 || *age > 120) {
 		return errors.ErrWrongAge.WithSource()
 	}
-	if !uniqueIDs(illnesses) || !uniqueIDs(allergies) {
+	if !validProfileIDs(illnesses, allergies) {
 		return errors.ErrInvalidInput.WithSource()
 	}
+	u.applyProfile(email, sex, weight, age, isPregnant, isDriver, illnesses, allergies)
+	return nil
+}
+
+func (u *User) applyProfile(email *string, sex *bool, weight, age *int, isPregnant, isDriver *bool, illnesses, allergies []uuid.UUID) {
 	if email != nil {
 		u.Email = *email
 	}
@@ -114,7 +119,6 @@ func (u *User) UpdateProfile(email *string, sex *bool, weight, age *int,
 	if allergies != nil {
 		u.Allergies = allergies
 	}
-	return nil
 }
 
 func NewUpdatedUser(current *User, email *string, sex *bool, weight, age *int,
@@ -124,4 +128,8 @@ func NewUpdatedUser(current *User, email *string, sex *bool, weight, age *int,
 		return nil, err
 	}
 	return &updated, nil
+}
+
+func validProfileIDs(illnesses, allergies []uuid.UUID) bool {
+	return uniqueIDs(illnesses) && uniqueIDs(allergies)
 }

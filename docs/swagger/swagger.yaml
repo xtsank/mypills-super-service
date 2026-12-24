@@ -130,6 +130,10 @@ definitions:
     type: object
   AuthResDto:
     properties:
+      challenge_id:
+        type: string
+      next:
+        type: string
       token:
         type: string
       user:
@@ -158,6 +162,13 @@ definitions:
         type: string
       quantity:
         type: number
+    type: object
+  CodeRequest:
+    properties:
+      challenge_id:
+        type: string
+      code:
+        type: string
     type: object
   CreateUserDto:
     properties:
@@ -280,6 +291,13 @@ definitions:
           $ref: '#/definitions/MedicineRecommendation'
         type: array
     type: object
+  PasswordChangeRequest:
+    properties:
+      challenge_id:
+        type: string
+      password:
+        type: string
+    type: object
   ProfileResDto:
     properties:
       age:
@@ -306,6 +324,11 @@ definitions:
         type: boolean
       weight:
         type: integer
+    type: object
+  RecoveryRequest:
+    properties:
+      login:
+        type: string
     type: object
   RemoveDosageRuleDto:
     properties:
@@ -706,11 +729,85 @@ paths:
       summary: Обновление показаний
       tags:
       - Admin
+  /api/v2/password-change:
+    post:
+      consumes:
+      - application/json
+      parameters:
+      - description: Разрешение и новый пароль
+        in: body
+        name: input
+        required: true
+        schema:
+          $ref: '#/definitions/PasswordChangeRequest'
+      produces:
+      - application/json
+      responses:
+        "204":
+          description: No Content
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/AppError'
+      summary: Установить новый пароль по одноразовому разрешению (AUTH_MODE=lab5)
+      tags:
+      - Auth
+  /api/v2/password-recovery:
+    post:
+      consumes:
+      - application/json
+      parameters:
+      - description: Логин
+        in: body
+        name: input
+        required: true
+        schema:
+          $ref: '#/definitions/RecoveryRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/AuthResDto'
+        "429":
+          description: Too Many Requests
+          schema:
+            $ref: '#/definitions/AppError'
+      summary: Запросить email-код восстановления (AUTH_MODE=lab5)
+      tags:
+      - Auth
+  /api/v2/sessions/verify:
+    post:
+      consumes:
+      - application/json
+      parameters:
+      - description: Одноразовый код
+        in: body
+        name: input
+        required: true
+        schema:
+          $ref: '#/definitions/CodeRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/AuthResDto'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/AppError'
+      summary: Подтвердить email-код входа или восстановления (AUTH_MODE=lab5)
+      tags:
+      - Auth
   /auth/login:
     post:
       consumes:
       - application/json
-      description: Проверяет логин и пароль, возвращает токен
+      description: Проверяет логин и пароль; в AUTH_MODE=lab5 возвращает email-подтверждение
+        без токена
       parameters:
       - description: Данные для входа
         in: body

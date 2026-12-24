@@ -3,9 +3,13 @@ package service
 import (
 	"context"
 	stderrors "errors"
+	"go.opentelemetry.io/otel"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/samber/do/v2"
+	"github.com/xtsank/mypills-super-service/src/internal/authflow"
+	"github.com/xtsank/mypills-super-service/src/internal/config"
 	"github.com/xtsank/mypills-super-service/src/internal/domain/user"
 	"github.com/xtsank/mypills-super-service/src/internal/errors"
 	"github.com/xtsank/mypills-super-service/src/internal/service/command"
@@ -18,6 +22,8 @@ type IAuthService interface {
 }
 
 type AuthService struct {
+	references   *profileReferenceValidator
+	flow         *authflow.Service
 	userRepo     user.IUserRepository
 	hasher       IPasswordHasher
 	tokenManager TokenManager
@@ -28,7 +34,18 @@ func NewAuthService(i do.Injector) (IAuthService, error) {
 	hasher := do.MustInvoke[IPasswordHasher](i)
 	tokenManager := do.MustInvoke[TokenManager](i)
 
+	cfg := do.MustInvoke[*config.Config](i)
+	var flow *authflow.Service
+	if cfg.AuthMode == "lab5" {
+		flow = &authflow.Service{Store: do.MustInvoke[authflow.Store](i), Hasher: hasher, Sender: cfg.Mail, Secret: []byte(cfg.JWTSecret), Now: time.Now, Users: userRepo, Token: tokenManager.(*JWTManager).GenerateVersionedToken}
+	}
+	var references *profileReferenceValidator
+	if cfg.ServiceRole == "users" {
+		references = newProfileReferenceValidator()
+	}
 	return &AuthService{
+		references:   references,
+		flow:         flow,
 		userRepo:     userRepo,
 		hasher:       hasher,
 		tokenManager: tokenManager,
@@ -36,6 +53,11 @@ func NewAuthService(i do.Injector) (IAuthService, error) {
 }
 
 func (s *AuthService) Register(ctx context.Context, cmd *command.CreateUserCmd) (*res.AuthResDto, error) {
+	ctx, span := otel.Tracer("mypills/service").Start(ctx, "service.AuthService.Register")
+	defer span.End()
+	if err := s.references.validate(ctx, cmd.Illnesses, cmd.Allergies); err != nil {
+		return nil, err
+	}
 	if err := user.ValidatePassword(cmd.Password); err != nil {
 		return nil, err
 	}
@@ -74,6 +96,9 @@ func (s *AuthService) Register(ctx context.Context, cmd *command.CreateUserCmd) 
 		return nil, err
 	}
 
+	if s.flow != nil {
+		return &res.AuthResDto{User: res.NewProfileResDto(u), Next: "login_required"}, nil
+	}
 	token, err := s.tokenManager.GenerateToken(u.ID, u.IsAdmin)
 	if err != nil {
 		return nil, err
@@ -83,6 +108,11 @@ func (s *AuthService) Register(ctx context.Context, cmd *command.CreateUserCmd) 
 }
 
 func (s *AuthService) Login(ctx context.Context, cmd *command.LoginUserCmd) (*res.AuthResDto, error) {
+	ctx, span := otel.Tracer("mypills/service").Start(ctx, "service.AuthService.Login")
+	defer span.End()
+	if s.flow != nil {
+		return s.flow.Login(ctx, cmd.Login, cmd.Password)
+	}
 	if err := user.ValidateLoginCredentials(cmd.Login, cmd.Password); err != nil {
 		return nil, err
 	}
@@ -110,3 +140,6 @@ func (s *AuthService) Login(ctx context.Context, cmd *command.LoginUserCmd) (*re
 
 	return res.NewAuthResDto(u, token), nil
 }
+
+// Lab5Flow is available only in the explicitly configured Lab 5 mode.
+func (s *AuthService) Lab5Flow() *authflow.Service { return s.flow }

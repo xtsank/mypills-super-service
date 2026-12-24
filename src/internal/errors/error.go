@@ -76,11 +76,11 @@ func New(code, message string, status int) *AppError {
 }
 
 var (
-	ErrLoginTooShort         = New("SHORT_LOGIN", "login too short", http.StatusBadRequest)
-	ErrPasswordTooShort      = New("SHORT_PASSWORD", "password too short", http.StatusBadRequest)
-	ErrEmailRequired         = New("EMAIL_REQUIRED", "email is required", http.StatusBadRequest)
-	ErrWrongWeight           = New("WRONG_WEIGHT", "weight is wrong", http.StatusBadRequest)
-	ErrWrongAge              = New("WRONG_AGE", "age is wrong", http.StatusBadRequest)
+	ErrLoginTooShort    = New("SHORT_LOGIN", "login too short", http.StatusBadRequest)
+	ErrPasswordTooShort = New("SHORT_PASSWORD", "password too short", http.StatusBadRequest)
+	ErrEmailRequired    = New("EMAIL_REQUIRED", "email is required", http.StatusBadRequest)
+	ErrWrongWeight      = New("WRONG_WEIGHT", "weight is wrong", http.StatusBadRequest)
+	ErrWrongAge         = New("WRONG_AGE", "age is wrong", http.StatusBadRequest)
 
 	ErrQtyTooLow           = New("LOW_QTY", "quantity must be greater than zero", http.StatusBadRequest)
 	ErrDateTooLate         = New("LATE_DATE", "date of manufacture cannot be in the future", http.StatusBadRequest)
@@ -111,5 +111,5 @@ var (
 	ErrCabinetItemConflict = New("CABINET_ITEM_CONFLICT", "medicine and manufacture date already exist in cabinet", http.StatusConflict)
 	ErrRestockItemNotFound = New("RESTOCK_ITEM_NOT_FOUND", "restock item not found", http.StatusNotFound)
 	ErrRestockItemConflict = New("RESTOCK_ITEM_CONFLICT", "medicine already exists in restock list", http.StatusConflict)
-	ErrReferenceNotFound = New("REFERENCE_NOT_FOUND", "reference not found", http.StatusNotFound)
+	ErrReferenceNotFound   = New("REFERENCE_NOT_FOUND", "reference not found", http.StatusNotFound)
 )

@@ -12,6 +12,10 @@ import (
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/samber/do/v2"
 	"github.com/xtsank/mypills-super-service/src/internal/infra/postgres/queries"
+	"go.opentelemetry.io/otel"
+	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/codes"
+	"go.opentelemetry.io/otel/trace"
 )
 
 // queryExecutor is implemented by both sqlx.DB and sqlx.Tx. Calling the raw
@@ -76,31 +80,59 @@ func (d *ObservedDB) Collect(ch chan<- prometheus.Metric) {
 }
 
 func (e *measuredExecutor) GetContext(ctx context.Context, dest any, query string, args ...any) error {
+	ctx, span := startDBSpan(ctx, query, "get")
+	defer span.End()
 	start := time.Now()
 	err := e.raw.GetContext(ctx, dest, query, args...)
+	finishDBSpan(span, err)
 	e.metrics.observe(query, "get", start, err)
 	return err
 }
 
 func (e *measuredExecutor) SelectContext(ctx context.Context, dest any, query string, args ...any) error {
+	ctx, span := startDBSpan(ctx, query, "select")
+	defer span.End()
 	start := time.Now()
 	err := e.raw.SelectContext(ctx, dest, query, args...)
+	finishDBSpan(span, err)
 	e.metrics.observe(query, "select", start, err)
 	return err
 }
 
 func (e *measuredExecutor) ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error) {
+	ctx, span := startDBSpan(ctx, query, "exec")
+	defer span.End()
 	start := time.Now()
 	result, err := e.raw.ExecContext(ctx, query, args...)
+	finishDBSpan(span, err)
 	e.metrics.observe(query, "exec", start, err)
 	return result, err
 }
 
 func (e *measuredExecutor) NamedExecContext(ctx context.Context, query string, arg any) (sql.Result, error) {
+	ctx, span := startDBSpan(ctx, query, "named_exec")
+	defer span.End()
 	start := time.Now()
 	result, err := e.raw.NamedExecContext(ctx, query, arg)
+	finishDBSpan(span, err)
 	e.metrics.observe(query, "named_exec", start, err)
 	return result, err
+}
+
+func startDBSpan(ctx context.Context, query, fallback string) (context.Context, trace.Span) {
+	name := fallback
+	if operation, ok := knownOperations[query]; ok {
+		name = operation.name
+	}
+	return otel.Tracer("mypills/db").Start(ctx, "db."+name,
+		trace.WithSpanKind(trace.SpanKindClient),
+		trace.WithAttributes(attribute.String("db.system.name", "postgresql"), attribute.String("db.operation.name", name)))
+}
+
+func finishDBSpan(span trace.Span, err error) {
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		span.SetStatus(codes.Error, "database operation failed")
+	}
 }
 
 func (d *ObservedDB) BeginTxx(ctx context.Context, opts *sql.TxOptions) (*ObservedTx, error) {

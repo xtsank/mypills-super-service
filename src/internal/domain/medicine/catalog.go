@@ -13,10 +13,8 @@ func NewCatalogMedicine(id uuid.UUID, name string, expireTime int, isPrescriptio
 	contraindications, recommendations []uuid.UUID) (*Medicine, error) {
 	name = strings.TrimSpace(name)
 	methodOfApplication = strings.TrimSpace(methodOfApplication)
-	if len([]rune(name)) == 0 || len([]rune(name)) > 200 || methodOfApplication == "" ||
-		form == uuid.Nil || unit == uuid.Nil || len(substances) == 0 || len(dosages) == 0 ||
-		!uniqueCatalogIDs(contraindications) || !uniqueCatalogIDs(recommendations) {
-		return nil, apperrors.ErrInvalidInput.WithSource()
+	if err := validateCatalogFields(name, methodOfApplication, form, unit, substances, dosages, contraindications, recommendations); err != nil {
+		return nil, err
 	}
 	substanceIDs := make([]uuid.UUID, 0, len(substances))
 	for _, item := range substances {
@@ -44,4 +42,13 @@ func uniqueCatalogIDs(values []uuid.UUID) bool {
 		seen[id] = true
 	}
 	return true
+}
+
+func validateCatalogFields(name, methodOfApplication string, form, unit uuid.UUID, substances []ActiveSubstance, dosages []DosageRule, contraindications, recommendations []uuid.UUID) error {
+	if len([]rune(name)) == 0 || len([]rune(name)) > 200 || methodOfApplication == "" ||
+		form == uuid.Nil || unit == uuid.Nil || len(substances) == 0 || len(dosages) == 0 ||
+		!uniqueCatalogIDs(contraindications) || !uniqueCatalogIDs(recommendations) {
+		return apperrors.ErrInvalidInput.WithSource()
+	}
+	return nil
 }

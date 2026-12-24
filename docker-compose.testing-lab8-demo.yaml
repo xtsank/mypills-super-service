@@ -1,0 +1,4 @@
+services:
+  app:
+    ports:
+      - '127.0.0.1:${LAB8_DEMO_PORT:-18088}:8080'

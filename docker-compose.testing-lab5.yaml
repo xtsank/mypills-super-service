@@ -1,0 +1,111 @@
+name: mypills-testing-lab5
+
+x-mail: &mail
+  SMTP_HOST: ${SMTP_HOST:-smtp.gmail.com}
+  SMTP_PORT: ${SMTP_PORT:-587}
+  SMTP_USERNAME: ${SMTP_USERNAME:?Set SMTP_USERNAME in .env}
+  SMTP_PASSWORD: ${SMTP_PASSWORD:?Set SMTP_PASSWORD in .env}
+  SMTP_FROM: ${SMTP_FROM:?Set SMTP_FROM in .env}
+
+x-database: &database
+  DB_HOST: db
+  DB_PORT: "5432"
+  DB_USER: mypills_lab5
+  DB_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD in .env}
+  DB_NAME: mypills_testing_lab5
+
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: mypills_lab5
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD in .env}
+      POSTGRES_DB: mypills_testing_lab5
+    volumes:
+      - testing_lab5_pgdata:/var/lib/postgresql/data
+      - ./src/internal/infra/postgres/init/init.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro
+    healthcheck:
+      test: [CMD-SHELL, 'pg_isready -h 127.0.0.1 -U "$$POSTGRES_USER" -d "$$POSTGRES_DB"']
+      interval: 2s
+      timeout: 2s
+      retries: 30
+
+  # Reapply only the idempotent migration, including when the volume already exists.
+  migrate:
+    image: postgres:16-alpine
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      PGPASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD in .env}
+    volumes:
+      - ./src/internal/infra/postgres/migrations/005_auth.sql:/migration.sql:ro
+    command: [psql, -h, db, -U, mypills_lab5, -d, mypills_testing_lab5, -v, ON_ERROR_STOP=1, -f, /migration.sql]
+
+  app:
+    build: .
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    environment:
+      <<: [*database, *mail]
+      AUTH_MODE: lab5
+      SECRET_KEY: ${SECRET_KEY:?Set SECRET_KEY in .env}
+      TOKEN_DURATION: "86400"
+      SERVER_PORT: "8080"
+      LOG_LEVEL: info
+      LOG_FILE: /tmp/mypills-lab5.log
+    ports:
+      - "127.0.0.1:${TESTING_LAB5_APP_PORT:-18085}:8080"
+    healthcheck:
+      test: [CMD, wget, -q, -O, /dev/null, http://127.0.0.1:8080/ready]
+      interval: 2s
+      timeout: 2s
+      retries: 30
+      start_period: 10s
+
+  gui:
+    profiles: [gui]
+    build:
+      context: .
+      dockerfile: Dockerfile.testing-lab5-gui
+    depends_on:
+      app:
+        condition: service_healthy
+    environment:
+      VITE_BASE_PATH: /
+      VITE_API_PROXY_TARGET: http://app:8080
+    ports:
+      - "127.0.0.1:${TESTING_LAB5_GUI_PORT:-15175}:5173"
+    healthcheck:
+      test: [CMD, wget, -q, -O, /dev/null, http://127.0.0.1:5173/]
+      interval: 2s
+      timeout: 2s
+      retries: 30
+
+  test-runner:
+    profiles: [test]
+    build:
+      context: .
+      dockerfile: Dockerfile.test
+    working_dir: /workspace
+    user: "${TEST_UID:-1000}:${TEST_GID:-1000}"
+    environment:
+      <<: [*database, *mail]
+      AUTH_MODE: lab5
+      SECRET_KEY: ${SECRET_KEY:?Set SECRET_KEY in .env}
+      E2E_BASE_URL: http://app:8080
+      E2E_EMAIL: ${E2E_EMAIL:-}
+      IMAP_HOST: ${IMAP_HOST:-imap.gmail.com}
+      IMAP_PORT: ${IMAP_PORT:-993}
+      IMAP_USERNAME: ${IMAP_USERNAME:-}
+      IMAP_PASSWORD: ${IMAP_PASSWORD:-}
+      IMAP_MAILBOX: ${IMAP_MAILBOX:-INBOX}
+      ALLURE_RESULTS_DIR: /workspace/allure-results-lab5
+      GOCACHE: /tmp/go-build
+      HOME: /tmp
+    volumes:
+      - .:/workspace
+
+volumes:
+  testing_lab5_pgdata:

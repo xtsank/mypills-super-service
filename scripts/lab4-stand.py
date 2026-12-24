@@ -18,9 +18,10 @@ from urllib.request import urlopen
 
 
 ROOT = Path(__file__).resolve().parents[1]
-COMPOSE = ROOT / "docker-compose.lab4.yaml"
-RUNS = ROOT / "benchmark-results/lab4"
-LOCK = ROOT / ".tools/lab4/images.json"
+LAB6 = os.getenv("LAB6_EXPERIMENT") == "1"
+COMPOSE = ROOT / ("docker-compose.testing-lab6.yaml" if LAB6 else "docker-compose.lab4.yaml")
+RUNS = ROOT / ("benchmark-results/lab6" if LAB6 else "benchmark-results/lab4")
+LOCK = ROOT / (".tools/lab6/images.json" if LAB6 else ".tools/lab4/images.json")
 IMAGES = {
     "db": "postgres:16.13-alpine",
     "k6": "grafana/k6:1.6.1",
@@ -39,17 +40,18 @@ def save(path, data):
     path.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n")
 
 
-def hashes(paths):
+def hashes(paths, exclude_allure=False):
     files = []
     for path in paths:
-        files.extend(p for p in path.rglob("*") if p.is_file() and "__pycache__" not in p.parts) if path.is_dir() else files.append(path)
+        files.extend(p for p in path.rglob("*") if p.is_file() and "__pycache__" not in p.parts
+                     and not (exclude_allure and "allure-results" in p.parts)) if path.is_dir() else files.append(path)
     return {str(p.relative_to(ROOT)): hashlib.sha256(p.read_bytes()).hexdigest()
             for p in sorted(set(files))}
 
 
 def source_hashes():
     return hashes([ROOT / name for name in (
-        "src", "docs/openapi", "docs/swagger", "go.mod", "go.sum", "Dockerfile.lab4")])
+        "src", "docs/openapi", "docs/swagger", "go.mod", "go.sum", "Dockerfile.lab4")], exclude_allure=LAB6)
 
 
 def topology():
@@ -83,8 +85,15 @@ def preflight():
     cpu = topology()
     memory = dict(line.split(":", 1) for line in Path("/proc/meminfo").read_text().splitlines())
     available = int(memory["MemAvailable"].split()[0]) * 1024
-    if available < 3 * 1024**3:
-        raise ValueError("Для проверочного стенда нужно не менее 3 ГиБ доступной RAM.")
+    minimum = (2 if LAB6 else 3) * 1024**3
+    if available < minimum:
+        raise ValueError(f"Доступно {available // 1024**2} МиБ RAM, для стенда нужно не менее "
+                         f"{minimum // 1024**2} МиБ.")
+    if LAB6:
+        swap_free = int(memory["SwapFree"].split()[0])
+        if int(memory["SwapTotal"].split()[0]) and swap_free < 128 * 1024:
+            print("Предупреждение: почти весь swap занят. Закройте лишние приложения, "
+                  "если система испытывает нехватку памяти.", file=sys.stderr)
     # Mount sources are checked by Docker on up, including restricted /var/lib/docker.
     for path in ("/dev/kmsg", "/dev/disk"):
         if not Path(path).exists():
@@ -99,8 +108,9 @@ def inspect_image(ref):
 def build():
     preflight()
     inputs = source_hashes()
-    command("docker", "build", "-f", "Dockerfile.lab4", "-t", "mypills-lab4:prepared", ".")
-    images = {"app": {"ref": "mypills-lab4:prepared", "id": inspect_image("mypills-lab4:prepared")["Id"]}}
+    tag = "mypills-testing-lab6:prepared" if LAB6 else "mypills-lab4:prepared"
+    command("docker", "build", "-f", "Dockerfile.lab4", "-t", tag, ".")
+    images = {"app": {"ref": tag, "id": inspect_image(tag)["Id"]}}
     for service, ref in IMAGES.items():
         try:
             image = inspect_image(ref)
@@ -146,6 +156,7 @@ def initialize(run, port, k6_memory_mib=768):
     (out / "results").mkdir()
     env = {
         "LAB4_APP_IMAGE": tag, "LAB4_API_PORT": str(port),
+        **({"LAB6_LOG_LEVEL": os.getenv("LAB6_LOG_LEVEL", "info"), "LAB6_OTEL_ENDPOINT": "http://lab6-tempo:4318" if os.getenv("LAB6_TRACING") == "on" else ""} if LAB6 else {}),
         "LAB4_PROMETHEUS_PORT": str(port + 1),
         "LAB4_GRAFANA_PORT": str(runpy.run_path(str(ROOT / "scripts/monitoring.py"))["grafana_port"]()),
         "LAB4_DOCKER_ROOT": info["DockerRootDir"],
@@ -162,7 +173,7 @@ def initialize(run, port, k6_memory_mib=768):
     if any("'" in value or "\n" in value for value in env.values()):
         raise ValueError("Пути не должны содержать одинарную кавычку или перенос строки.")
     (out / "stand.env").write_text("".join(f"{key}='{value}'\n" for key, value in env.items()))
-    (out / "prometheus.yml").write_text((ROOT / "lab4/monitoring/prometheus.yml").read_text().replace("@RUN_ID@", run))
+    (out / "prometheus.yml").write_text((ROOT / ("lab6/monitoring/testing-prometheus.yml" if LAB6 else "lab4/monitoring/prometheus.yml")).read_text().replace("@RUN_ID@", run))
     save(out / "stand.json", {
         "run": run, "project": f"mypills-lab4-{run}", "env": env,
         "created_utc": datetime.now(timezone.utc).isoformat(),
@@ -170,7 +181,7 @@ def initialize(run, port, k6_memory_mib=768):
         "images": {name: lock["images"][name] for name in ("app", *IMAGES)},
         "source_hashes": lock["source_hashes"],
         "config_hashes": hashes([COMPOSE, Path(__file__).resolve(), ROOT / "lab4", ROOT / "scripts/lab4-run.py",
-                                  ROOT / "scripts/lab4lib", ROOT / "tests/fixtures/e2e_seed.sql"]),
+                                  ROOT / "scripts/lab4lib", ROOT / "tests/fixtures/e2e_seed.sql"] + ([ROOT / "lab6/monitoring/testing-prometheus.yml"] if LAB6 else [])),
         "cpu": cpu, "available_memory_bytes": available,
         "docker": {key: info[key] for key in ("ServerVersion", "CgroupVersion", "Driver", "NCPU", "MemTotal", "DockerRootDir")},
     })
@@ -183,7 +194,7 @@ def compose(run, *args, capture=False, log=None):
     state = json.loads((out / "stand.json").read_text())
     # Keep ambient LAB4_* and COMPOSE_* variables from overriding the frozen env-file.
     env = {key: value for key, value in os.environ.items()
-           if not key.startswith(("LAB4_", "COMPOSE_"))}
+           if not key.startswith(("LAB4_", "COMPOSE_")) and key not in ("LAB6_LOG_LEVEL", "LAB6_OTEL_ENDPOINT")}
     cmd = [
         "docker", "compose", "--env-file", str(out / "stand.env"),
         "-p", state["project"], "-f", str(COMPOSE), *args,
@@ -215,7 +226,7 @@ def validate_inputs(state):
     for key in ("source_hashes", "config_hashes"):
         if hashes([ROOT / name for name in state[key]]) != state[key]:
             raise ValueError("Входные файлы изменены после init; создайте новое окружение.")
-    template = (ROOT / "lab4/monitoring/prometheus.yml").read_text().replace("@RUN_ID@", state["run"])
+    template = (ROOT / ("lab6/monitoring/testing-prometheus.yml" if LAB6 else "lab4/monitoring/prometheus.yml")).read_text().replace("@RUN_ID@", state["run"])
     if Path(state["env"]["LAB4_PROMETHEUS_CONFIG"]).read_text() != template:
         raise ValueError("Конфигурация Prometheus отличается от зафиксированного шаблона.")
     for service, image in state["images"].items():

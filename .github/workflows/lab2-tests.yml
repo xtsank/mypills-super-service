@@ -1,10 +1,8 @@
-name: Lab 2 tests
+name: MyPills tests
 
 on:
   push:
-    branches: [lab2-testing]
   pull_request:
-    branches: [main]
   workflow_dispatch:
 
 permissions:
@@ -13,14 +11,26 @@ permissions:
 
 env:
   TEST_RUN_ID: ci-${{ github.run_id }}-${{ github.run_attempt }}
+  LAB5_AUTH_ENABLED: ${{ github.ref_name == 'lab5-testing' || github.head_ref == 'lab5-testing' }}
 
 concurrency:
-  group: allure-history-ci-${{ github.repository }}-${{ github.ref_name }}
+  group: allure-history-ci-${{ github.repository }}
   queue: max
   cancel-in-progress: false
 
 jobs:
+  quality:
+    name: Go quality checks
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+      - run: make quality
+
   unit:
+    needs: quality
     name: Unit tests
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -31,6 +41,21 @@ jobs:
           mkdir -p allure-results
           printf 'unit\n' > allure-results/stage-unit.txt
           ./scripts/test-ci-docker.sh make test-unit-go
+      - name: Validate embedded authentication BDD scenarios
+        if: ${{ env.LAB5_AUTH_ENABLED == 'true' }}
+        run: ./scripts/test-ci-docker.sh go test -tags=lab5 -run '^TestBDD_AuthenticationFeaturesAreEmbedded$' -count=1 -v ./src/internal/e2e
+      - uses: actions/setup-node@v6
+        if: ${{ env.LAB5_AUTH_ENABLED == 'true' }}
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: gui/package-lock.json
+      - name: Build authentication GUI
+        if: ${{ env.LAB5_AUTH_ENABLED == 'true' }}
+        working-directory: gui
+        run: |
+          npm ci
+          npm run build
       - name: Pass unit results to the report job
         if: ${{ always() }}
         uses: actions/upload-artifact@v7
@@ -51,6 +76,20 @@ jobs:
           mkdir -p allure-results
           printf 'integration\n' > allure-results/stage-integration.txt
           ./scripts/test-ci-docker.sh make test-integration-run
+      - uses: actions/setup-go@v6
+        if: ${{ env.LAB5_AUTH_ENABLED == 'true' }}
+        with:
+          go-version-file: go.mod
+      - name: Run Lab 5 authentication integration tests
+        if: ${{ env.LAB5_AUTH_ENABLED == 'true' }}
+        run: make testing-lab5-local-check
+      - name: Collect Lab 5 integration results
+        if: ${{ always() && env.LAB5_AUTH_ENABLED == 'true' }}
+        run: |
+          mkdir -p allure-results
+          if [ -d .tools/testing-lab5/local-results ]; then
+            cp -a .tools/testing-lab5/local-results/. allure-results/
+          fi
       - name: Pass integration results to the report job
         if: ${{ always() }}
         uses: actions/upload-artifact@v7
@@ -60,17 +99,71 @@ jobs:
           retention-days: 1
 
   e2e:
-    name: E2E test
+    name: E2E tests
     needs: integration
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v6
-      - name: Run E2E test on the test stand
+      - name: Run medicine recommendation E2E test
         run: |
           mkdir -p allure-results
           printf 'e2e\n' > allure-results/stage-e2e.txt
           ./scripts/test-ci-docker.sh make test-e2e-run
+      - name: Configure Gmail and temporary authentication stand credentials
+        if: ${{ env.LAB5_AUTH_ENABLED == 'true' }}
+        env:
+          LAB5_GMAIL_ADDRESS: ${{ secrets.LAB5_GMAIL_ADDRESS }}
+          LAB5_GMAIL_APP_PASSWORD: ${{ secrets.LAB5_GMAIL_APP_PASSWORD }}
+        shell: python
+        run: |
+          import os, secrets
+          for key in ('LAB5_GMAIL_ADDRESS', 'LAB5_GMAIL_APP_PASSWORD'):
+              if not os.environ.get(key):
+                  raise SystemExit('Missing repository secret: ' + key)
+          address = os.environ['LAB5_GMAIL_ADDRESS']
+          password = os.environ['LAB5_GMAIL_APP_PASSWORD']
+          values = {
+              'SMTP_HOST': 'smtp.gmail.com', 'SMTP_PORT': '587',
+              'SMTP_USERNAME': address, 'SMTP_FROM': address, 'SMTP_PASSWORD': password,
+              'IMAP_HOST': 'imap.gmail.com', 'IMAP_PORT': '993', 'IMAP_MAILBOX': 'INBOX',
+              'IMAP_USERNAME': address, 'IMAP_PASSWORD': password, 'E2E_EMAIL': address,
+              'DB_PASSWORD': secrets.token_urlsafe(32), 'SECRET_KEY': secrets.token_urlsafe(32),
+          }
+          with open(os.environ['GITHUB_ENV'], 'a') as output:
+              for key, value in values.items():
+                  if '\n' in value or '\r' in value:
+                      raise SystemExit('Invalid multiline value for ' + key)
+                  if key in ('DB_PASSWORD', 'SECRET_KEY'):
+                      print('::add-mask::' + value)
+                  output.write(key + '=' + value + '\n')
+      - name: Run four authentication BDD E2E scenarios with Gmail
+        if: ${{ env.LAB5_AUTH_ENABLED == 'true' }}
+        run: make testing-lab5-test
+      - name: Collect authentication E2E results
+        if: ${{ always() && env.LAB5_AUTH_ENABLED == 'true' }}
+        run: |
+          mkdir -p allure-results
+          if [ -d allure-results-lab5 ]; then
+            cp -a allure-results-lab5/. allure-results/
+          fi
+      - name: Remove isolated authentication stand
+        if: ${{ always() && env.LAB5_AUTH_ENABLED == 'true' }}
+        run: make testing-lab5-clean
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+      - name: Lab 8 price calculation tests
+        run: go test ./src/internal/pharmacy
+      - name: Lab 8 E2E with mock pharmacy
+        run: ./scripts/testing-lab8.sh test
+      - name: Save Lab 8 logs
+        if: ${{ always() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: lab8-logs
+          path: .tools/testing-lab8/
+          if-no-files-found: ignore
       - name: Pass E2E results to the report job
         if: ${{ always() }}
         uses: actions/upload-artifact@v7
@@ -80,9 +173,9 @@ jobs:
           retention-days: 1
 
   report:
-    name: Allure report
-    needs: [unit, integration, e2e]
-    if: ${{ always() }}
+    name: Report
+    needs: [quality, unit, integration, e2e]
+    if: ${{ always() && needs.quality.result == 'success' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
@@ -90,112 +183,50 @@ jobs:
       actions: write
     steps:
       - uses: actions/checkout@v6
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+      - name: Check tracing and export an OTLP payload
+        id: generate_traces
+        run: go test -count=1 ./src/internal/observability ./src/internal/infra/postgres/db
+        env:
+          LAB6_TRACE_ARTIFACT: ${{ runner.temp }}/testing-lab6-traces.pb
+      - name: Upload traces
+        id: upload_traces
+        if: ${{ always() && steps.generate_traces.outcome == 'success' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: testing-lab6-traces
+          path: ${{ runner.temp }}/testing-lab6-traces.pb
+          if-no-files-found: error
+      - name: Verify cumulative history regression checks
+        run: |
+          node scripts/tests/ci-allure-history.test.cjs
+          node scripts/tests/allure-duration-trend.test.mjs
+          python3 -m unittest discover -s scripts/tests -p 'test_ci_allure_history.py'
       - name: Collect test results
         uses: actions/download-artifact@v7
         with:
           pattern: stage-results-*
           path: allure-results
           merge-multiple: true
-      - name: Find history from the previous run on this branch
+      - name: Find cumulative history across CI branches
         id: previous_history
         uses: actions/github-script@v8
         with:
           script: |
-            const owner = context.repo.owner;
-            const repo = context.repo.repo;
-            const branch = context.payload.pull_request?.head.ref ?? context.ref.replace(/^refs\/heads\//, '');
-            const sourceRepo = context.payload.pull_request?.head.repo.full_name ?? `${owner}/${repo}`;
-            const { data } = await github.rest.actions.listWorkflowRuns({
-              owner, repo, workflow_id: 'lab2-tests.yml', branch,
-              status: 'completed', per_page: 100
-            });
-            for (const run of data.workflow_runs) {
-              if (run.id === context.runId || run.head_repository?.full_name !== sourceRepo) continue;
-              const { data: result } = await github.rest.actions.listWorkflowRunArtifacts({
-                owner, repo, run_id: run.id, per_page: 100
-              });
-              if (result.artifacts.some(artifact => artifact.name === 'allure-history-ci' && !artifact.expired)) {
-                core.setOutput('run_id', String(run.id));
-                core.info(`Using Allure history from run ${run.id}`);
-                break;
-              }
-            }
-      - name: Restore Allure history
-        if: ${{ steps.previous_history.outputs.run_id != '' }}
-        uses: actions/download-artifact@v7
-        with:
-          name: allure-history-ci
-          path: allure-history-v2
-          run-id: ${{ steps.previous_history.outputs.run_id }}
-          github-token: ${{ github.token }}
-      - name: Check whether older CI history needs restoration
-        id: legacy_check
-        run: |
-          if [ "$GITHUB_REF" = refs/heads/lab2-testing ] && [ ! -f allure-history-v2/ci-history-restored.txt ]; then
-            echo 'needed=true' >> "$GITHUB_OUTPUT"
-          else
-            echo 'needed=false' >> "$GITHUB_OUTPUT"
-          fi
-      - name: Find older CI reports
-        id: legacy_runs
-        if: ${{ steps.legacy_check.outputs.needed == 'true' }}
+            const { findHistorySources } = require(`${process.env.GITHUB_WORKSPACE}/scripts/ci-allure-history.cjs`);
+            const sources = await findHistorySources({ github, context });
+            core.setOutput('sources', JSON.stringify(sources));
+            core.info(`Found ${sources.length} saved CI histories`);
+      - name: Restore cumulative Allure history
         uses: actions/github-script@v8
+        env:
+          ALLURE_HISTORY_SOURCES: ${{ steps.previous_history.outputs.sources }}
         with:
           script: |
-            const expected = new Map([[4, 'ea2f327'], [5, '6249038'], [6, 'f3b6c1c']]);
-            const { owner, repo } = context.repo;
-            const branch = context.ref.replace(/^refs\/heads\//, '');
-            const { data } = await github.rest.actions.listWorkflowRuns({
-              owner, repo, workflow_id: 'lab2-tests.yml', branch,
-              status: 'completed', per_page: 100
-            });
-            const restored = [];
-            for (const run of data.workflow_runs) {
-              const commit = expected.get(run.run_number);
-              if (!commit || !run.head_sha.startsWith(commit)) continue;
-              const { data: artifacts } = await github.rest.actions.listWorkflowRunArtifacts({
-                owner, repo, run_id: run.id, per_page: 100
-              });
-              if (!artifacts.artifacts.some(item => item.name === 'allure-history' && !item.expired)) {
-                throw new Error(`Allure history artifact is unavailable for CI run #${run.run_number}`);
-              }
-              core.setOutput(`run_${run.run_number}`, String(run.id));
-              restored.push({ number: run.run_number, start: run.created_at, end: run.updated_at });
-            }
-            if (restored.length !== expected.size) {
-              throw new Error(`Found ${restored.length} of ${expected.size} older CI history artifacts`);
-            }
-            core.setOutput('windows', JSON.stringify(restored));
-      - name: Download CI history from run 4
-        if: ${{ steps.legacy_check.outputs.needed == 'true' }}
-        uses: actions/download-artifact@v7
-        with:
-          name: allure-history
-          path: ${{ runner.temp }}/ci-legacy/4
-          run-id: ${{ steps.legacy_runs.outputs.run_4 }}
-          github-token: ${{ github.token }}
-      - name: Download CI history from run 5
-        if: ${{ steps.legacy_check.outputs.needed == 'true' }}
-        uses: actions/download-artifact@v7
-        with:
-          name: allure-history
-          path: ${{ runner.temp }}/ci-legacy/5
-          run-id: ${{ steps.legacy_runs.outputs.run_5 }}
-          github-token: ${{ github.token }}
-      - name: Download CI history from run 6
-        if: ${{ steps.legacy_check.outputs.needed == 'true' }}
-        uses: actions/download-artifact@v7
-        with:
-          name: allure-history
-          path: ${{ runner.temp }}/ci-legacy/6
-          run-id: ${{ steps.legacy_runs.outputs.run_6 }}
-          github-token: ${{ github.token }}
-      - name: Restore older CI runs without local results
-        if: ${{ steps.legacy_check.outputs.needed == 'true' }}
-        env:
-          LEGACY_ROOT: ${{ runner.temp }}/ci-legacy
-          LEGACY_RUNS: ${{ steps.legacy_runs.outputs.windows }}
-        run: python3 scripts/restore-ci-allure-history.py
+            const { restoreHistory } = require(`${process.env.GITHUB_WORKSPACE}/scripts/ci-allure-history.cjs`);
+            await restoreHistory({ github, context, core, sources: JSON.parse(process.env.ALLURE_HISTORY_SOURCES) });
       - name: Generate Allure report
         env:
           UNIT_RESULT: ${{ needs.unit.result }}
@@ -206,6 +237,14 @@ jobs:
             ./scripts/test-ci-docker.sh make test-e2e-skipped
           elif [ "$INTEGRATION_RESULT" != success ]; then
             ./scripts/test-ci-docker.sh make test-e2e-skipped
+          fi
+          if [ "$LAB5_AUTH_ENABLED" = true ]; then
+            if [ "$UNIT_RESULT" != success ]; then
+              ./scripts/test-ci-docker.sh make test-auth-integration-skipped
+              ./scripts/test-ci-docker.sh make test-auth-e2e-skipped
+            elif [ "$INTEGRATION_RESULT" != success ]; then
+              ./scripts/test-ci-docker.sh make test-auth-e2e-skipped
+            fi
           fi
           ./scripts/test-ci-docker.sh make allure-generate
           {
@@ -237,6 +276,9 @@ jobs:
       - name: Add report link to the run summary
         if: ${{ steps.upload_report.outputs.artifact-url != '' }}
         run: echo "[Download Allure report](${{ steps.upload_report.outputs.artifact-url }})" >> "$GITHUB_STEP_SUMMARY"
+      - name: Add traces link to the run summary
+        if: ${{ always() && steps.upload_traces.outputs.artifact-url != '' }}
+        run: echo "[Download traces (OTLP)](${{ steps.upload_traces.outputs.artifact-url }})" >> "$GITHUB_STEP_SUMMARY"
       - name: Remove temporary JSON artifacts
         if: ${{ steps.upload_report.outputs.artifact-id != '' && steps.upload_history.outputs.artifact-id != '' }}
         continue-on-error: true

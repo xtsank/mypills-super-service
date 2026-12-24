@@ -18,7 +18,7 @@ export type ProfileResDto = {
   allergies: string[];
   illnesses: string[];
 };
-export type AuthResDto = { token: string; user: ProfileResDto };
+export type AuthResDto = { token?: string; user?: ProfileResDto; challenge_id?: string; next?: "login_required" | "code_required" | "password_change_required" };
 export type RegisterUserDto = {
   login: string;
   email: string;

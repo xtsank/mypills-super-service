@@ -1,6 +1,15 @@
 name: mypills-monitoring
 
 services:
+  lab6-tempo:
+    image: grafana/tempo:2.9.0
+    user: "0:0"
+    restart: unless-stopped
+    command: ["-config.file=/etc/tempo.yaml"]
+    volumes:
+      - ./lab6/monitoring/testing-tempo.yaml:/etc/tempo.yaml:ro
+      - lab6_tempo_data:/tmp/tempo
+
   grafana:
     image: grafana/grafana:12.3.3
     restart: unless-stopped
@@ -77,5 +86,6 @@ networks:
     name: mypills-monitoring
 
 volumes:
+  lab6_tempo_data:
   grafana_data:
   live_prometheus_data:

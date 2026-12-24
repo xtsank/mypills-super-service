@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import {
+  authSettings,
   getProfile,
   listReference,
   normalizeError,
@@ -10,6 +11,8 @@ import { useAuth } from "../store/authStore";
 
 export function useProfileViewModel() {
   const auth = useAuth();
+  const [emailLocked, setEmailLocked] = useState(false);
+  useEffect(() => { void authSettings().then(s => setEmailLocked(s.email_2fa)).catch(() => {}); }, []);
   const [profile, setProfile] = useState<ProfileResDto | null>(auth.user);
   const [illnesses, setIllnesses] = useState<ReferenceItem[]>([]);
   const [substances, setSubstances] = useState<ReferenceItem[]>([]);
@@ -52,5 +55,5 @@ export function useProfileViewModel() {
       setLoading(false);
     }
   }
-  return { profile, setProfile, illnesses, substances, loading, message, save };
+  return { emailLocked, profile, setProfile, illnesses, substances, loading, message, save };
 }

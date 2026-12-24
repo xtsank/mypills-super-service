@@ -19,8 +19,13 @@ import (
 	"github.com/swaggo/gin-swagger"
 	legacySwaggerDocs "github.com/xtsank/mypills-super-service/docs/swagger"
 	"github.com/xtsank/mypills-super-service/src/internal/config"
+	"github.com/xtsank/mypills-super-service/src/internal/domain/dictionary"
+	"github.com/xtsank/mypills-super-service/src/internal/domain/medicine"
+	"github.com/xtsank/mypills-super-service/src/internal/domain/user"
 	pgDB "github.com/xtsank/mypills-super-service/src/internal/infra/postgres/db"
 	pgRepo "github.com/xtsank/mypills-super-service/src/internal/infra/postgres/repository"
+	"github.com/xtsank/mypills-super-service/src/internal/interservice"
+	"github.com/xtsank/mypills-super-service/src/internal/observability"
 	"github.com/xtsank/mypills-super-service/src/internal/service"
 	"github.com/xtsank/mypills-super-service/src/internal/transport/handler"
 	"github.com/xtsank/mypills-super-service/src/internal/transport/middleware"
@@ -41,6 +46,7 @@ func (app *App) provideMiddleware() {
 
 func (app *App) provideRepo() {
 	do.Provide(app.i, pgRepo.NewPostgresUserRepository)
+	do.Provide(app.i, pgRepo.NewAuthFlowStore)
 	do.Provide(app.i, pgRepo.NewPostgresMedicineRepository)
 	do.Provide(app.i, pgRepo.NewPostgresMedicineCatalogRepository)
 	do.Provide(app.i, pgRepo.NewPostgresLegacyCabinetItemRepository)
@@ -91,7 +97,12 @@ func (app *App) provideAll() {
 }
 
 func (app *App) initSwagger() {
-	prefix := do.MustInvoke[*config.Config](app.i).URLPrefix
+	cfg := do.MustInvoke[*config.Config](app.i)
+	prefix := cfg.URLPrefix
+	specPath := prefix + "/api/spec/v2.yaml"
+	if cfg.ServiceRole != "" {
+		specPath = prefix + "/api/spec/combined.yaml"
+	}
 	app.router.GET("/api/spec/v2.yaml", func(c *gin.Context) {
 		const contractPath = "docs/openapi/v2.yaml"
 		if prefix == "" {
@@ -123,7 +134,7 @@ func (app *App) initSwagger() {
     layout: "StandaloneLayout",
     responseInterceptor: function (response) {
       if (response.status === 200 && response.url &&
-          new URL(response.url, window.location.origin).pathname === %q) {
+          [%q, %q].includes(new URL(response.url, window.location.origin).pathname)) {
         try {
           const body = response.body || JSON.parse(response.text || "{}");
           if (typeof body.token === "string") {
@@ -136,7 +147,7 @@ func (app *App) initSwagger() {
       return response;
     }
   });
-};`, prefix+"/api/spec/v2.yaml", prefix+"/api/v2/sessions")))
+};`, specPath, prefix+"/api/v2/sessions", prefix+"/api/v2/sessions/verify")))
 			return
 		}
 		v2Files.ServeHTTP(c.Writer, c.Request)
@@ -172,6 +183,7 @@ func (app *App) initReadiness() {
 }
 
 func (app *App) initMiddlewares() {
+	app.router.Use(observability.Middleware())
 	app.router.Use(middleware.Cors())
 	app.router.Use(middleware.Logger(app.i))
 	app.router.Use(middleware.ResponseHandler())
@@ -182,6 +194,11 @@ func (app *App) initMiddlewares() {
 }
 
 func (app *App) initRoutes() {
+	role := do.MustInvoke[*config.Config](app.i).ServiceRole
+	if role != "" {
+		app.initServiceRoutes(role)
+		return
+	}
 	authHandler := do.MustInvoke[*handler.LegacyAuthHandler](app.i)
 	dictionaryHandler := do.MustInvoke[*handler.LegacyDictionaryHandler](app.i)
 	cabinetHandler := do.MustInvoke[*handler.LegacyCabinetHandler](app.i)
@@ -221,6 +238,43 @@ func (app *App) initRoutes() {
 	do.MustInvoke[*handler.MedicineCatalogHandler](app.i).RegisterAdminRoutes(v2Admin)
 }
 
+// initServiceRoutes exposes only the externally owned API v2 routes.
+func (app *App) initServiceRoutes(role string) {
+	if token := os.Getenv("INTERNAL_SERVICE_TOKEN"); token != "" {
+		internal := interservice.Server{Token: token}
+		switch role {
+		case "users":
+			internal.Profiles = do.MustInvoke[user.IUserRepository](app.i)
+		case "catalog":
+			internal.Catalog = do.MustInvoke[medicine.IMedicineRepository](app.i)
+			internal.Units = do.MustInvoke[dictionary.IRepository](app.i)
+		}
+		if role != "cabinets" {
+			app.router.Any("/internal/v1/*path", gin.WrapH(internal))
+		}
+	}
+	public := app.router.Group("/api/v2")
+	protected := app.router.Group("/api/v2")
+	protected.Use(middleware.TokenVerifier(app.i))
+	switch role {
+	case "users":
+		do.MustInvoke[*handler.AuthHandler](app.i).RegisterRoutes(public)
+		do.MustInvoke[*handler.ProfileHandler](app.i).RegisterRoutes(protected)
+	case "catalog":
+		do.MustInvoke[*handler.ReferenceHandler](app.i).RegisterRoutes(public)
+		catalog := do.MustInvoke[*handler.MedicineCatalogHandler](app.i)
+		catalog.RegisterRoutes(protected)
+		admin := protected.Group("")
+		admin.Use(middleware.AdminOnly())
+		catalog.RegisterAdminRoutes(admin)
+	case "cabinets":
+		do.MustInvoke[*handler.CabinetHandler](app.i).RegisterRoutes(protected)
+		do.MustInvoke[*handler.CabinetItemsHandler](app.i).RegisterRoutes(protected)
+		do.MustInvoke[*handler.RestockHandler](app.i).RegisterRoutes(protected)
+		do.MustInvoke[*handler.RecommendationHandler](app.i).RegisterRoutes(protected)
+	}
+}
+
 func (app *App) initAll() {
 	app.initSwagger()
 	app.initReadiness()
@@ -243,6 +297,9 @@ func NewApp() *App {
 	router := gin.New()
 
 	app := &App{i, router}
+	if _, err := observability.Init(context.Background(), os.Getenv("SERVICE_ROLE")); err != nil {
+		panic(err)
+	}
 
 	app.provideAll()
 	app.initAll()

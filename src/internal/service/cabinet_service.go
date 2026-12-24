@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"go.opentelemetry.io/otel"
 
 	"github.com/google/uuid"
 	"github.com/samber/do/v2"
@@ -25,6 +26,8 @@ func NewCabinetService(i do.Injector) (ICabinetService, error) {
 }
 
 func (s *CabinetService) List(ctx context.Context, cmd *command.ListCabinetsCmd) (*res.CabinetsPageDto, error) {
+	ctx, span := otel.Tracer("mypills/service").Start(ctx, "service.CabinetService.List")
+	defer span.End()
 	page, err := s.repo.List(ctx, cmd.UserID, cmd.ID, cmd.Limit, cmd.Offset)
 	if err != nil {
 		return nil, err
@@ -33,6 +36,8 @@ func (s *CabinetService) List(ctx context.Context, cmd *command.ListCabinetsCmd)
 }
 
 func (s *CabinetService) Create(ctx context.Context, cmd *command.CreateCabinetCmd) (*res.CabinetDto, error) {
+	ctx, span := otel.Tracer("mypills/service").Start(ctx, "service.CabinetService.Create")
+	defer span.End()
 	item, err := cabinet.NewCabinet(uuid.New(), cmd.UserID, cmd.Name)
 	if err != nil {
 		return nil, err
@@ -44,6 +49,8 @@ func (s *CabinetService) Create(ctx context.Context, cmd *command.CreateCabinetC
 }
 
 func (s *CabinetService) Rename(ctx context.Context, cmd *command.RenameCabinetCmd) (*res.CabinetDto, error) {
+	ctx, span := otel.Tracer("mypills/service").Start(ctx, "service.CabinetService.Rename")
+	defer span.End()
 	item, err := s.repo.Find(ctx, cmd.UserID, cmd.CabinetID)
 	if err != nil {
 		return nil, err
@@ -62,6 +69,8 @@ func (s *CabinetService) Rename(ctx context.Context, cmd *command.RenameCabinetC
 }
 
 func (s *CabinetService) Delete(ctx context.Context, cmd *command.DeleteCabinetCmd) error {
+	ctx, span := otel.Tracer("mypills/service").Start(ctx, "service.CabinetService.Delete")
+	defer span.End()
 	item, err := s.repo.Find(ctx, cmd.UserID, cmd.CabinetID)
 	if err != nil {
 		return err

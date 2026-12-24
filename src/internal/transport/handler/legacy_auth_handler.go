@@ -77,7 +77,7 @@ func (h *LegacyAuthHandler) Register(c *gin.Context) {
 
 // Login godoc
 // @Summary      Авторизация пользователя
-// @Description  Проверяет логин и пароль, возвращает токен
+// @Description  Проверяет логин и пароль; в AUTH_MODE=lab5 возвращает email-подтверждение без токена
 // @Tags         Auth
 // @Accept       json
 // @Produce      json

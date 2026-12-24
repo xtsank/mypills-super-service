@@ -11,14 +11,18 @@ import (
 
 	"github.com/joho/godotenv"
 	"github.com/samber/do/v2"
+	"github.com/xtsank/mypills-super-service/src/internal/authflow"
 )
 
 type Config struct {
-	DBUser     string
-	DBPassword string
-	DBName     string
-	DBPort     string
-	DBHost     string
+	ServiceRole string
+	AuthMode    string
+	Mail        authflow.SMTP
+	DBUser      string
+	DBPassword  string
+	DBName      string
+	DBPort      string
+	DBHost      string
 
 	JWTSecret     string
 	TokenDuration time.Duration
@@ -57,17 +61,14 @@ func NewConfig(i do.Injector) (*Config, error) {
 		logFile = "logs/app.log"
 	}
 
-	mode := os.Getenv("APP_MODE")
-	if mode != "" && mode != "read_write" && mode != "read_only" {
-		return nil, fmt.Errorf("invalid APP_MODE %q: expected read_write or read_only", mode)
-	}
-
-	prefix := os.Getenv("APP_URL_PREFIX")
-	if prefix != "" && prefix != "/mirror" {
-		return nil, fmt.Errorf("invalid APP_URL_PREFIX %q: expected /mirror or empty", prefix)
+	authMode, mail, mode, role, prefix, err := configModes()
+	if err != nil {
+		return nil, err
 	}
 
 	return &Config{
+		ServiceRole: role,
+		AuthMode:    authMode, Mail: mail,
 		DBUser:        os.Getenv("DB_USER"),
 		DBPassword:    os.Getenv("DB_PASSWORD"),
 		DBName:        os.Getenv("DB_NAME"),
@@ -154,4 +155,44 @@ func parseLogLevelEnv(logger *slog.Logger, key string, fallback slog.Level) slog
 		logger.Warn("Invalid log level, using default", slog.String("key", key), slog.String("value", val), slog.String("default", fallback.String()))
 		return fallback
 	}
+}
+
+func configModes() (string, authflow.SMTP, string, string, string, error) {
+	authMode := os.Getenv("AUTH_MODE")
+	if authMode != "" && authMode != "legacy" && authMode != "lab5" {
+		return "", authflow.SMTP{}, "", "", "", fmt.Errorf("AUTH_MODE must be legacy or lab5")
+	}
+	mail := authflow.SMTP{Host: os.Getenv("SMTP_HOST"), Port: os.Getenv("SMTP_PORT"), Username: os.Getenv("SMTP_USERNAME"), Password: os.Getenv("SMTP_PASSWORD"), From: os.Getenv("SMTP_FROM")}
+	if authMode == "lab5" {
+		if os.Getenv("SECRET_KEY") == "" {
+			return "", authflow.SMTP{}, "", "", "", fmt.Errorf("SECRET_KEY is required for AUTH_MODE=lab5")
+		}
+		if err := mail.Validate(); err != nil {
+			return "", authflow.SMTP{}, "", "", "", err
+		}
+	}
+	mode, role, prefix, err := appModes()
+	if err != nil {
+		return "", authflow.SMTP{}, "", "", "", err
+	}
+
+	return authMode, mail, mode, role, prefix, nil
+}
+
+func appModes() (string, string, string, error) {
+	mode := os.Getenv("APP_MODE")
+	if mode != "" && mode != "read_write" && mode != "read_only" {
+		return "", "", "", fmt.Errorf("invalid APP_MODE %q: expected read_write or read_only", mode)
+	}
+	role := os.Getenv("SERVICE_ROLE")
+	if role != "" && role != "users" && role != "catalog" && role != "cabinets" {
+		return "", "", "", fmt.Errorf("invalid SERVICE_ROLE %q: expected users, catalog or cabinets", role)
+	}
+
+	prefix := os.Getenv("APP_URL_PREFIX")
+	if prefix != "" && prefix != "/mirror" {
+		return "", "", "", fmt.Errorf("invalid APP_URL_PREFIX %q: expected /mirror or empty", prefix)
+	}
+
+	return mode, role, prefix, nil
 }

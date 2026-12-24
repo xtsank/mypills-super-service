@@ -21,5 +21,3 @@ func NewDosageRuleItems(items []entity.DosageRuleWithMedicineEntity) []DosageRul
 	}
 	return res
 }
-
-

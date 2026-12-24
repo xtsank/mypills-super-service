@@ -81,27 +81,7 @@ func (s *AdminService) UpdateMedicine(ctx context.Context, cmd *command.UpdateMe
 		return nil, errors.ErrMedicineNotFound.WithSource()
 	}
 
-	if cmd.ExpireTime != nil {
-		med.ExpireTime = *cmd.ExpireTime
-	}
-	if cmd.IsPrescription != nil {
-		med.IsPrescription = *cmd.IsPrescription
-	}
-	if cmd.MethodOfApplication != nil {
-		med.MethodOfApplication = *cmd.MethodOfApplication
-	}
-	if cmd.EffectOnPregnant != nil {
-		med.EffectOnPregnant = *cmd.EffectOnPregnant
-	}
-	if cmd.EffectOnDriver != nil {
-		med.EffectOnDriver = *cmd.EffectOnDriver
-	}
-	if cmd.FormID != nil {
-		med.Form = *cmd.FormID
-	}
-	if cmd.UnitID != nil {
-		med.Unit = *cmd.UnitID
-	}
+	applyLegacyMedicineUpdate(med, cmd)
 
 	err = s.medicineRepo.Update(ctx, med)
 	if err != nil {
@@ -160,3 +140,27 @@ func (s *AdminService) ListDosageRules(ctx context.Context) ([]res.DosageRuleIte
 	return res.NewDosageRuleItems(items), nil
 }
 
+func applyLegacyMedicineUpdate(med *medicine.Medicine, cmd *command.UpdateMedicineCmd) {
+	if cmd.ExpireTime != nil {
+		med.ExpireTime = *cmd.ExpireTime
+	}
+	if cmd.IsPrescription != nil {
+		med.IsPrescription = *cmd.IsPrescription
+	}
+	if cmd.MethodOfApplication != nil {
+		med.MethodOfApplication = *cmd.MethodOfApplication
+	}
+	if cmd.EffectOnPregnant != nil {
+		med.EffectOnPregnant = *cmd.EffectOnPregnant
+	}
+	if cmd.EffectOnDriver != nil {
+		med.EffectOnDriver = *cmd.EffectOnDriver
+	}
+	if cmd.FormID != nil {
+		med.Form = *cmd.FormID
+	}
+	if cmd.UnitID != nil {
+		med.Unit = *cmd.UnitID
+	}
+
+}

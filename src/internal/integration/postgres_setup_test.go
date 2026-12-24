@@ -12,6 +12,7 @@ import (
 	"github.com/jmoiron/sqlx"
 	"github.com/samber/do/v2"
 	"github.com/stretchr/testify/require"
+	"github.com/xtsank/mypills-super-service/src/internal/config"
 	"github.com/xtsank/mypills-super-service/src/internal/domain/cabinet"
 	"github.com/xtsank/mypills-super-service/src/internal/domain/restock"
 	pgdb "github.com/xtsank/mypills-super-service/src/internal/infra/postgres/db"
@@ -50,6 +51,7 @@ func skipIfPreviousStageFailed(t *testing.T) {
 func integrationCabinetService(t *testing.T, db *sqlx.DB) (service.ICabinetService, cabinet.ICabinetRepository) {
 	t.Helper()
 	injector := do.New()
+	do.ProvideValue(injector, &config.Config{})
 	do.ProvideValue(injector, db)
 	do.Provide(injector, pgdb.NewObservedDB)
 	do.Provide(injector, pgrepo.NewPostgresCabinetRepository)
@@ -62,6 +64,7 @@ func integrationCabinetService(t *testing.T, db *sqlx.DB) (service.ICabinetServi
 func integrationRestockService(t *testing.T, db *sqlx.DB) (service.IRestockService, restock.IRestockRepository) {
 	t.Helper()
 	injector := do.New()
+	do.ProvideValue(injector, &config.Config{})
 	do.ProvideValue(injector, db)
 	do.Provide(injector, pgdb.NewObservedDB)
 	do.Provide(injector, pgrepo.NewPostgresMedicineRepository)

@@ -29,3 +29,9 @@ func MedicineForPartialUpdate() *MedicineBuilder {
 func CabinetItemWithQuantityFive() *CabinetItemBuilder {
 	return NewCabinetItemBuilder().WithQuantity(5)
 }
+
+// TechnicalAuthUser is the common starting point for authentication scenarios.
+// A unique login allows safe cleanup even if registration's response is lost.
+func TechnicalAuthUser(email string) *RegistrationBuilder {
+	return NewRegistrationBuilder().WithLogin("lab5-" + uuid.NewString()).WithEmail(email)
+}

@@ -13,7 +13,9 @@ type Item struct {
 	CabinetID         uuid.UUID
 	MedicineID        uuid.UUID
 	MedicineName      string
+	UnitID            uuid.UUID
 	ExpireMonths      int
+	ExpiresAt         time.Time
 	DateOfManufacture time.Time
 	Quantity          float64
 	MinimumQuantity   float64
@@ -29,6 +31,7 @@ func NewItem(id, userID, cabinetID, medicineID uuid.UUID, medicineName string,
 	if err := item.Update(&quantity, &minimum, &date); err != nil {
 		return nil, err
 	}
+	item.ExpiresAt = item.DateOfManufacture.AddDate(0, item.ExpireMonths, 0)
 	return item, nil
 }
 
@@ -60,7 +63,20 @@ func NewUpdatedItem(current *Item, quantity, minimum *float64, date *time.Time) 
 	if date != nil {
 		updated.DateOfManufacture = *date
 	}
-	return NewItem(updated.ID, updated.UserID, updated.CabinetID, updated.MedicineID,
-		updated.MedicineName, updated.ExpireMonths, updated.DateOfManufacture,
-		updated.Quantity, updated.MinimumQuantity)
+	result, err := NewItem(updated.ID, updated.UserID, updated.CabinetID, updated.MedicineID,
+		updated.MedicineName, updated.ExpireMonths, updated.DateOfManufacture, updated.Quantity, updated.MinimumQuantity)
+	if result != nil {
+		result.UnitID = updated.UnitID
+		if date == nil && !updated.ExpiresAt.IsZero() {
+			result.ExpiresAt = updated.ExpiresAt
+		}
+	}
+	return result, err
+}
+
+func (i Item) ExpiryDate() time.Time {
+	if !i.ExpiresAt.IsZero() {
+		return i.ExpiresAt
+	}
+	return i.DateOfManufacture.AddDate(0, i.ExpireMonths, 0)
 }

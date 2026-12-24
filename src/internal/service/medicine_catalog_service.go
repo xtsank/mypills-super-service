@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"go.opentelemetry.io/otel"
 	"strings"
 
 	"github.com/google/uuid"
@@ -33,6 +34,8 @@ func NewMedicineCatalogService(i do.Injector) (IMedicineCatalogService, error) {
 }
 
 func (s *MedicineCatalogService) List(ctx context.Context, cmd *command.ListMedicinesCmd) (*res.MedicineCatalogPageDto, error) {
+	ctx, span := otel.Tracer("mypills/service").Start(ctx, "service.MedicineCatalogService.List")
+	defer span.End()
 	name := ""
 	if cmd.Name != nil {
 		name = strings.TrimSpace(*cmd.Name)
@@ -51,6 +54,8 @@ func (s *MedicineCatalogService) List(ctx context.Context, cmd *command.ListMedi
 }
 
 func (s *MedicineCatalogService) Create(ctx context.Context, cmd command.MedicineWriteCmd) (*res.MedicineCatalogDto, error) {
+	ctx, span := otel.Tracer("mypills/service").Start(ctx, "service.MedicineCatalogService.Create")
+	defer span.End()
 	item, err := buildCatalogMedicine(uuid.New(), cmd)
 	if err != nil {
 		return nil, err
@@ -62,6 +67,8 @@ func (s *MedicineCatalogService) Create(ctx context.Context, cmd command.Medicin
 }
 
 func (s *MedicineCatalogService) Update(ctx context.Context, cmd command.MedicinePatchCmd) (*res.MedicineCatalogDto, error) {
+	ctx, span := otel.Tracer("mypills/service").Start(ctx, "service.MedicineCatalogService.Update")
+	defer span.End()
 	current, err := s.repo.FindByID(ctx, cmd.ID)
 	if err != nil {
 		return nil, err
@@ -80,6 +87,8 @@ func (s *MedicineCatalogService) Update(ctx context.Context, cmd command.Medicin
 }
 
 func (s *MedicineCatalogService) Delete(ctx context.Context, cmd *command.DeleteMedicineCmd) error {
+	ctx, span := otel.Tracer("mypills/service").Start(ctx, "service.MedicineCatalogService.Delete")
+	defer span.End()
 	if _, err := s.repo.FindByID(ctx, cmd.ID); err != nil {
 		return err
 	}

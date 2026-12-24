@@ -61,7 +61,22 @@ func verifyCatalog(ctx context.Context, c catalog) error {
 		return errors.New("unexpected second page of the catalog")
 	}
 
-	want = newMedicine(10001, "Демо проверка")
+	return verifyCatalogWrites(ctx, c)
+}
+
+func verifyMedicine(ctx context.Context, c catalog, want entity.MedicineEntity) error {
+	got, err := c.Find(ctx, want.ID)
+	if err != nil {
+		return err
+	}
+	if got != want {
+		return fmt.Errorf("medicine %s: got %+v, want %+v", want.ID, got, want)
+	}
+	return nil
+}
+
+func verifyCatalogWrites(ctx context.Context, c catalog) error {
+	want := newMedicine(10001, "Демо проверка")
 	if err := c.Insert(ctx, want); err != nil {
 		return err
 	}
@@ -80,17 +95,6 @@ func verifyCatalog(ctx context.Context, c catalog) error {
 	}
 	if _, err := c.Find(ctx, want.ID); !errors.Is(err, sql.ErrNoRows) {
 		return fmt.Errorf("expected no rows after deletion, got %v", err)
-	}
-	return nil
-}
-
-func verifyMedicine(ctx context.Context, c catalog, want entity.MedicineEntity) error {
-	got, err := c.Find(ctx, want.ID)
-	if err != nil {
-		return err
-	}
-	if got != want {
-		return fmt.Errorf("medicine %s: got %+v, want %+v", want.ID, got, want)
 	}
 	return nil
 }

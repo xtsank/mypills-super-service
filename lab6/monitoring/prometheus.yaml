@@ -1,0 +1,50 @@
+global:
+  scrape_interval: 5s
+scrape_configs:
+- job_name: mypills-lab6
+  static_configs:
+  - targets:
+    - users-normal-writer:8081
+    - users-normal-read-1:8081
+    - users-normal-read-2:8081
+    - users-mirror-writer:8081
+    - users-mirror-read-1:8081
+    - users-mirror-read-2:8081
+    - catalog-normal-writer:8081
+    - catalog-normal-read-1:8081
+    - catalog-normal-read-2:8081
+    - catalog-mirror-writer:8081
+    - catalog-mirror-read-1:8081
+    - catalog-mirror-read-2:8081
+    - cabinets-normal-writer:8081
+    - cabinets-normal-read-1:8081
+    - cabinets-normal-read-2:8081
+    - cabinets-mirror-writer:8081
+    - cabinets-mirror-read-1:8081
+    - cabinets-mirror-read-2:8081
+- job_name: lab6-postgres
+  static_configs:
+  - targets:
+    - users-db-exporter-primary:9187
+    labels:
+      node: users-primary
+  - targets:
+    - users-db-exporter-replica:9187
+    labels:
+      node: users-replica
+  - targets:
+    - catalog-db-exporter-primary:9187
+    labels:
+      node: catalog-primary
+  - targets:
+    - catalog-db-exporter-replica:9187
+    labels:
+      node: catalog-replica
+  - targets:
+    - cabinets-db-exporter-primary:9187
+    labels:
+      node: cabinets-primary
+  - targets:
+    - cabinets-db-exporter-replica:9187
+    labels:
+      node: cabinets-replica

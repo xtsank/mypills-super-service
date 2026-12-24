@@ -95,6 +95,17 @@ func bindBody(c *gin.Context, dest any) bool {
 		_ = c.Error(apperrors.ErrInvalidInput.WithSource())
 		return false
 	}
+	if !validateBodyFields(c, body, dest) {
+		return false
+	}
+	if err := decodeFields(body, dest); err != nil {
+		_ = c.Error(apperrors.ErrInvalidInput.WithError(err))
+		return false
+	}
+	return true
+}
+
+func validateBodyFields(c *gin.Context, body map[string]json.RawMessage, dest any) bool {
 	typ := reflect.TypeOf(dest).Elem()
 	allowed := make(map[string]bool, typ.NumField())
 	for i := 0; i < typ.NumField(); i++ {
@@ -116,10 +127,6 @@ func bindBody(c *gin.Context, dest any) bool {
 			_ = c.Error(apperrors.ErrInvalidInput.WithSource())
 			return false
 		}
-	}
-	if err := decodeFields(body, dest); err != nil {
-		_ = c.Error(apperrors.ErrInvalidInput.WithError(err))
-		return false
 	}
 	return true
 }

@@ -45,6 +45,27 @@ class AnalysisTest(unittest.TestCase):
         self.assertEqual(plan('steady-errors20',normal=4)['error_percent'],20)
         self.assertEqual(plan('steady',normal=4)['duration_seconds'],630)
 
+    def test_short_steady_has_fixed_measurement_and_grace(self):
+        value = plan('steady', normal=64, measure_seconds=70, warmup_seconds=20, grace_seconds=20)
+        self.assertEqual(value['duration_seconds'], 90)
+        self.assertEqual(value['grace_seconds'], 20)
+        self.assertEqual([(p['kind'], p['seconds'], p['target']) for p in value['phases']],
+                         [('warmup', 20, 64), ('measure', 70, 64)])
+        with self.assertRaises(ValueError):
+            plan('steady', normal=64, measure_seconds=70)
+        stress = plan('stress', normal=64, stress=256, measure_seconds=180, warmup_seconds=60, grace_seconds=60)
+        self.assertEqual(stress['duration_seconds'], 240)
+        self.assertEqual(sum(p['seconds'] for p in stress['phases'][1:]), 180)
+
+    def test_memory_gauges_cover_whole_measurement_phase(self):
+        from lab4lib.analysis import resources_window
+        def series(value):
+            return [{'metric': {'container_label_com_docker_compose_service': 'app'}, 'values': [[101, str(value)], [115, str(value + 2)]]}]
+        prom = {'series': {'rss_bytes': series(10), 'cache_bytes': series(20)}, 'rate_window_seconds': 10}
+        resources = resources_window(prom, 100, 0, 20)['app']
+        self.assertEqual(resources['rss_bytes']['mean'], 11)
+        self.assertEqual(resources['cache_bytes']['mean'], 21)
+
     def test_profile_rejects_invalid_or_large_validation(self):
         for args in ({'profile':'no'}, {'profile':'ramp','repeat':3},
                      {'profile':'ramp','steps':[4,1]}, {'profile':'stress'},

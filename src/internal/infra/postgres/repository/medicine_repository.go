@@ -404,31 +404,7 @@ func (r *PostgresMedicineRepository) Update(ctx context.Context, med *medicine.M
 		return err
 	}
 
-	if err := r.deleteSubstances(ctx, tx, med.ID); err != nil {
-		return err
-	}
-	if err := r.insertSubstances(ctx, tx, med.ID, med.Substances); err != nil {
-		return err
-	}
-
-	if err := r.deleteDosages(ctx, tx, med.ID); err != nil {
-		return err
-	}
-	if err := r.insertDosages(ctx, tx, med.ID, med.Dosages); err != nil {
-		return err
-	}
-
-	if err := r.deleteRecommendations(ctx, tx, med.ID); err != nil {
-		return err
-	}
-	if err := r.insertRecommendations(ctx, tx, med.ID, med.Recommendation); err != nil {
-		return err
-	}
-
-	if err := r.deleteContraindications(ctx, tx, med.ID); err != nil {
-		return err
-	}
-	if err := r.insertContraindications(ctx, tx, med.ID, med.Contraindications); err != nil {
+	if err := r.updateRelations(ctx, tx, med); err != nil {
 		return err
 	}
 
@@ -576,5 +552,37 @@ func (r *PostgresMedicineRepository) DeleteDosageRule(ctx context.Context, ruleI
 	if err := tx.Commit(); err != nil {
 		return appErrors.ErrInternal.WithError(err)
 	}
+	return nil
+}
+
+func (r *PostgresMedicineRepository) updateRelations(ctx context.Context, tx *pgDB.ObservedTx, med *medicine.Medicine) error {
+	if err := r.deleteSubstances(ctx, tx, med.ID); err != nil {
+		return err
+	}
+	if err := r.insertSubstances(ctx, tx, med.ID, med.Substances); err != nil {
+		return err
+	}
+
+	if err := r.deleteDosages(ctx, tx, med.ID); err != nil {
+		return err
+	}
+	if err := r.insertDosages(ctx, tx, med.ID, med.Dosages); err != nil {
+		return err
+	}
+
+	if err := r.deleteRecommendations(ctx, tx, med.ID); err != nil {
+		return err
+	}
+	if err := r.insertRecommendations(ctx, tx, med.ID, med.Recommendation); err != nil {
+		return err
+	}
+
+	if err := r.deleteContraindications(ctx, tx, med.ID); err != nil {
+		return err
+	}
+	if err := r.insertContraindications(ctx, tx, med.ID, med.Contraindications); err != nil {
+		return err
+	}
+
 	return nil
 }

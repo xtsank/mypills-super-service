@@ -12,4 +12,3 @@ type DosageRuleWithMedicineEntity struct {
 	DosageValue         float32   `db:"dosage_value"`
 	NumberOfDosesPerDay int       `db:"number_of_doses_per_day"`
 }
-

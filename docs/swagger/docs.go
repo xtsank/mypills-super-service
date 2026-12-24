@@ -457,9 +457,123 @@ const docTemplate = `{
                 }
             }
         },
+        "/api/v2/password-change": {
+            "post": {
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Auth"
+                ],
+                "summary": "Установить новый пароль по одноразовому разрешению (AUTH_MODE=lab5)",
+                "parameters": [
+                    {
+                        "description": "Разрешение и новый пароль",
+                        "name": "input",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/PasswordChangeRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "204": {
+                        "description": "No Content"
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/AppError"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/v2/password-recovery": {
+            "post": {
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Auth"
+                ],
+                "summary": "Запросить email-код восстановления (AUTH_MODE=lab5)",
+                "parameters": [
+                    {
+                        "description": "Логин",
+                        "name": "input",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/RecoveryRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/AuthResDto"
+                        }
+                    },
+                    "429": {
+                        "description": "Too Many Requests",
+                        "schema": {
+                            "$ref": "#/definitions/AppError"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/v2/sessions/verify": {
+            "post": {
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Auth"
+                ],
+                "summary": "Подтвердить email-код входа или восстановления (AUTH_MODE=lab5)",
+                "parameters": [
+                    {
+                        "description": "Одноразовый код",
+                        "name": "input",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/CodeRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/AuthResDto"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/AppError"
+                        }
+                    }
+                }
+            }
+        },
         "/auth/login": {
             "post": {
-                "description": "Проверяет логин и пароль, возвращает токен",
+                "description": "Проверяет логин и пароль; в AUTH_MODE=lab5 возвращает email-подтверждение без токена",
                 "consumes": [
                     "application/json"
                 ],
@@ -1039,6 +1153,12 @@ const docTemplate = `{
         "AuthResDto": {
             "type": "object",
             "properties": {
+                "challenge_id": {
+                    "type": "string"
+                },
+                "next": {
+                    "type": "string"
+                },
                 "token": {
                     "type": "string"
                 },
@@ -1081,6 +1201,17 @@ const docTemplate = `{
                 },
                 "quantity": {
                     "type": "number"
+                }
+            }
+        },
+        "CodeRequest": {
+            "type": "object",
+            "properties": {
+                "challenge_id": {
+                    "type": "string"
+                },
+                "code": {
+                    "type": "string"
                 }
             }
         },
@@ -1263,6 +1394,17 @@ const docTemplate = `{
                 }
             }
         },
+        "PasswordChangeRequest": {
+            "type": "object",
+            "properties": {
+                "challenge_id": {
+                    "type": "string"
+                },
+                "password": {
+                    "type": "string"
+                }
+            }
+        },
         "ProfileResDto": {
             "type": "object",
             "properties": {
@@ -1301,6 +1443,14 @@ const docTemplate = `{
                 },
                 "weight": {
                     "type": "integer"
+                }
+            }
+        },
+        "RecoveryRequest": {
+            "type": "object",
+            "properties": {
+                "login": {
+                    "type": "string"
                 }
             }
         },

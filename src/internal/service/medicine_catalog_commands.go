@@ -43,6 +43,18 @@ func patchCatalogMedicine(current *medicine.Medicine, patch command.MedicinePatc
 			DosageValue: item.DosageValue, NumberOfDosesPerDay: item.NumberOfDosesPerDay,
 		})
 	}
+	applyCatalogPatch(&cmd, patch)
+	updated, err := buildCatalogMedicine(current.ID, cmd)
+	if err != nil {
+		return nil, err
+	}
+	if patch.Dosages == nil {
+		updated.Dosages = current.Dosages
+	}
+	return updated, nil
+}
+
+func applyCatalogPatch(cmd *command.MedicineWriteCmd, patch command.MedicinePatchCmd) {
 	if patch.Name != nil {
 		cmd.Name = *patch.Name
 	}
@@ -67,6 +79,10 @@ func patchCatalogMedicine(current *medicine.Medicine, patch command.MedicinePatc
 	if patch.UnitID != nil {
 		cmd.UnitID = *patch.UnitID
 	}
+	applyCatalogRelations(cmd, patch)
+}
+
+func applyCatalogRelations(cmd *command.MedicineWriteCmd, patch command.MedicinePatchCmd) {
 	if patch.Indications != nil {
 		cmd.Indications = *patch.Indications
 	}
@@ -79,12 +95,4 @@ func patchCatalogMedicine(current *medicine.Medicine, patch command.MedicinePatc
 	if patch.Dosages != nil {
 		cmd.Dosages = *patch.Dosages
 	}
-	updated, err := buildCatalogMedicine(current.ID, cmd)
-	if err != nil {
-		return nil, err
-	}
-	if patch.Dosages == nil {
-		updated.Dosages = current.Dosages
-	}
-	return updated, nil
 }

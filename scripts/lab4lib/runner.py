@@ -93,14 +93,14 @@ def archive(out):
     temporary.replace(out / "artifacts.tar.gz")
 
 
-def export(s, state, out, begin, end):
+def export(s, state, out, begin, end, rate_window=10):
     base = f"http://127.0.0.1:{state['env']['LAB4_PROMETHEUS_PORT']}/api/v1/"
     rid = f'run_id="{state["run"]}"'
     service = "container_label_com_docker_compose_service"
     resource = rid + f',container_label_com_docker_compose_project="{state["project"]}",name!~"{state["project"]}-k6-run-.*"'
     queries = {
         "raw_resources": '{__name__=~"container_cpu_usage_seconds_total|container_memory_working_set_bytes|container_fs_reads_bytes_total|container_fs_writes_bytes_total|container_network_receive_bytes_total|container_network_transmit_bytes_total|container_oom_events_total|container_last_seen",' + resource + '}',
-        "cpu_percent": f'100 * sum by ({service}) (rate(container_cpu_usage_seconds_total{{{resource}}}[10s]))',
+        "cpu_percent": f'100 * sum by ({service}) (rate(container_cpu_usage_seconds_total{{{resource}}}[{rate_window}s]))',
         "ram_bytes": f'max by ({service}) (container_memory_working_set_bytes{{{resource}}})',
         "up": f'up{{{rid}}}',
         "sql_count": f'sum by (mode,outcome) (mypills_db_operations_total{{{rid}}})',
@@ -108,10 +108,13 @@ def export(s, state, out, begin, end):
         "sql_buckets": f'sum by (mode,outcome,le) (mypills_db_operation_duration_seconds_bucket{{{rid}}})',
         "sql_raw": '{__name__=~"mypills_db_.*|go_sql_.*",' + rid + '}',
     }
+    if "LAB6_LOG_LEVEL" in state["env"]:
+        for key, metric in (("rss_bytes", "container_memory_rss"), ("cache_bytes", "container_memory_cache")):
+            queries[key] = f'max by ({service}) ({metric}{{{resource}}})'
     for name, metric in [("disk_read_bps", "container_fs_reads_bytes_total"), ("disk_write_bps", "container_fs_writes_bytes_total"),
                          ("network_rx_bps", "container_network_receive_bytes_total"), ("network_tx_bps", "container_network_transmit_bytes_total")]:
-        queries[name] = f'sum by ({service}) (rate({metric}{{{resource}}}[10s]))'
-    collected = {"start": begin, "end": end, "step_seconds": 2, "rate_window_seconds": 10,
+        queries[name] = f'sum by ({service}) (rate({metric}{{{resource}}}[{rate_window}s]))'
+    collected = {"start": begin, "end": end, "step_seconds": 2, "rate_window_seconds": rate_window,
                  "series": {}, "errors": {}}
     for name, query in queries.items():
         try:
@@ -150,7 +153,8 @@ def run(args):
         levels = json.loads((s["RUNS"] / "levels.json").read_text())
         normal, stress = levels["normal"], stress or levels["stress"]
     schedule = plan(args.profile, args.repeat, normal, stress, args.steps, args.validation,
-                    args.start_vus, args.end_vus, args.duration)
+                    args.start_vus, args.end_vus, args.duration,
+                    args.measure_seconds, args.warmup_seconds, args.grace_seconds)
     lock_path = ROOT / ".tools/lab4/run.lock"
     lock_path.parent.mkdir(parents=True, exist_ok=True)
     with lock_path.open("w") as mutex:
@@ -164,6 +168,8 @@ def run(args):
             raise ValueError("Сначала остановите другой работающий стенд ЛР №4.")
         run_id = args.run or (("check-" if args.validation else "") + args.profile + f"-r{args.repeat}-" +
                                datetime.now(timezone.utc).strftime("%Y%m%dt%H%M%Sz-") + uuid4().hex[:6])
+        if getattr(args, "lab6", False) and not run_id.startswith("lab6-"):
+            run_id = "lab6-" + run_id
         s["initialize"](run_id, args.port, args.k6_memory_mib)
         out = s["directory"](run_id)
         state = json.loads((out / "stand.json").read_text())
@@ -172,6 +178,10 @@ def run(args):
         meta = {"version": 1, "run": run_id, "profile": args.profile, "repeat": args.repeat,
                 "validation_only": args.validation, "status": "preparing", "fixture_date": fixture_day,
                 "monitoring_mode": "shared",
+                "experiment": "lab6" if getattr(args, "lab6", False) else "lab4",
+                "series": getattr(args, "series", None),
+                "batch": getattr(args, "batch", None), "cycle": getattr(args, "cycle", None),
+                "tracing": getattr(args, "tracing", "off"), "log_level": getattr(args, "log_level", "info"),
                 "plan": schedule, "created_utc": state["created_utc"], "errors": [],
                 "comparison": {"images": {k:v["id"] for k,v in state["images"].items()},
                     "source": state["source_hashes"], "config": state["config_hashes"], "cpu": state["cpu"],
@@ -226,6 +236,21 @@ def run(args):
                             begin = float(match[1])
                             meta["origin"] = begin
                             s["save"](out / "run.json", meta)
+                    # k6 --quiet can suppress console.log. Its JSON output also
+                    # contains the exact scenario start as a gauge sample.
+                    samples = out / "results/samples.jsonl"
+                    if begin is None and samples.exists():
+                        with samples.open() as sample_file:
+                            for line in sample_file:
+                                try:
+                                    point = json.loads(line)
+                                except json.JSONDecodeError:
+                                    continue  # the writer may still be completing a line
+                                if point.get("type") == "Point" and point.get("metric") == "lab4_schedule_origin_seconds":
+                                    begin = float(point["data"]["value"])
+                                    meta["origin"] = begin
+                                    s["save"](out / "run.json", meta)
+                                    break
                     if begin is not None:
                         for phase in schedule["phases"]:
                             if phase["name"] not in marked and time.time() >= begin + phase["start"]:
@@ -241,6 +266,10 @@ def run(args):
             meta["k6_exit_code"] = process.returncode
             meta["status"] = "completed" if process.returncode == 0 else "failed"
             status = 0 if process.returncode == 0 else 1
+            if begin is None:
+                meta["status"] = "failed"
+                meta["errors"].append("Не найдено время начала нагрузки k6")
+                status = 1
             s["validate_inputs"](state)
         except KeyboardInterrupt:
             meta["status"] = "interrupted"
@@ -281,9 +310,11 @@ def run(args):
                 (out / "app.log").write_text(clean_text(app_log))
                 if (out / "k6.log").exists():
                     (out / "k6.log").write_text(clean_text((out / "k6.log").read_text()))
-                # Last scrape after the generator exits; independent of the load window.
-                time.sleep(3)
-                export(s, state, out, begin or end - 10, end)
+                # Allow the batch exporter to send its final spans before the
+                # app is stopped. This delay is outside the measurement window.
+                time.sleep(6 if getattr(args, "lab6", False) else 3)
+                export(s, state, out, begin or end - 10, end,
+                       rate_window=4 if args.profile == "lab6-remaining" else 10)
                 export_ok = True
             except Exception as error:
                 meta["errors"].append("export: " + clean_text(str(error)))
@@ -302,7 +333,7 @@ def run(args):
                 status = status or 1
             s["save"](out / "run.json", meta)
             try:
-                s["command"](str(PYTHON), str(ROOT / "scripts/lab4-run.py"), "analyze", "--run", run_id)
+                s["command"](str(PYTHON), str(ROOT / "scripts/lab4-run.py"), "analyze", "--run", run_id, *(["--lab6"] if getattr(args, "lab6", False) else []))
             except Exception as error:
                 meta["errors"].append("analysis: " + clean_text(str(error)))
                 status = status or 1

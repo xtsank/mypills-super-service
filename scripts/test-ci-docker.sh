@@ -25,9 +25,7 @@ test_uid=${TEST_UID:-$(id -u)}
 test_gid=${TEST_GID:-$(id -g)}
 docker_socket_gid=$(stat -c '%g' "$docker_socket")
 
-if [ "${CI_RUNNER_BUILD:-0}" = 1 ] || ! docker image inspect mypills-lab2-test-runner:local >/dev/null 2>&1; then
-  docker compose -f docker-compose.test.yaml build test-runner
-fi
+docker compose -f docker-compose.test.yaml build test-runner
 docker run --rm --init \
   --user "$test_uid:$test_gid" \
   --group-add "$docker_socket_gid" \
