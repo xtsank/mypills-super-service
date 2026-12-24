@@ -2,9 +2,7 @@ name: MyPills tests
 
 on:
   push:
-    branches: [lab2-testing, lab5-testing]
   pull_request:
-    branches: [main]
   workflow_dispatch:
 
 permissions:
@@ -152,6 +150,20 @@ jobs:
       - name: Remove isolated authentication stand
         if: ${{ always() && env.LAB5_AUTH_ENABLED == 'true' }}
         run: make testing-lab5-clean
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+      - name: Lab 8 price calculation tests
+        run: go test ./src/internal/pharmacy
+      - name: Lab 8 E2E with mock pharmacy
+        run: ./scripts/testing-lab8.sh test
+      - name: Save Lab 8 logs
+        if: ${{ always() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: lab8-logs
+          path: .tools/testing-lab8/
+          if-no-files-found: ignore
       - name: Pass E2E results to the report job
         if: ${{ always() }}
         uses: actions/upload-artifact@v7
@@ -161,7 +173,7 @@ jobs:
           retention-days: 1
 
   report:
-    name: Allure report
+    name: Report
     needs: [quality, unit, integration, e2e]
     if: ${{ always() && needs.quality.result == 'success' }}
     runs-on: ubuntu-24.04
@@ -171,6 +183,22 @@ jobs:
       actions: write
     steps:
       - uses: actions/checkout@v6
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+      - name: Check tracing and export an OTLP payload
+        id: generate_traces
+        run: go test -count=1 ./src/internal/observability ./src/internal/infra/postgres/db
+        env:
+          LAB6_TRACE_ARTIFACT: ${{ runner.temp }}/testing-lab6-traces.pb
+      - name: Upload traces
+        id: upload_traces
+        if: ${{ always() && steps.generate_traces.outcome == 'success' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: testing-lab6-traces
+          path: ${{ runner.temp }}/testing-lab6-traces.pb
+          if-no-files-found: error
       - name: Verify cumulative history regression checks
         run: |
           node scripts/tests/ci-allure-history.test.cjs
@@ -248,6 +276,9 @@ jobs:
       - name: Add report link to the run summary
         if: ${{ steps.upload_report.outputs.artifact-url != '' }}
         run: echo "[Download Allure report](${{ steps.upload_report.outputs.artifact-url }})" >> "$GITHUB_STEP_SUMMARY"
+      - name: Add traces link to the run summary
+        if: ${{ always() && steps.upload_traces.outputs.artifact-url != '' }}
+        run: echo "[Download traces (OTLP)](${{ steps.upload_traces.outputs.artifact-url }})" >> "$GITHUB_STEP_SUMMARY"
       - name: Remove temporary JSON artifacts
         if: ${{ steps.upload_report.outputs.artifact-id != '' && steps.upload_history.outputs.artifact-id != '' }}
         continue-on-error: true

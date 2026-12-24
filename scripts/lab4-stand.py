@@ -40,17 +40,18 @@ def save(path, data):
     path.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n")
 
 
-def hashes(paths):
+def hashes(paths, exclude_allure=False):
     files = []
     for path in paths:
-        files.extend(p for p in path.rglob("*") if p.is_file() and "__pycache__" not in p.parts) if path.is_dir() else files.append(path)
+        files.extend(p for p in path.rglob("*") if p.is_file() and "__pycache__" not in p.parts
+                     and not (exclude_allure and "allure-results" in p.parts)) if path.is_dir() else files.append(path)
     return {str(p.relative_to(ROOT)): hashlib.sha256(p.read_bytes()).hexdigest()
             for p in sorted(set(files))}
 
 
 def source_hashes():
     return hashes([ROOT / name for name in (
-        "src", "docs/openapi", "docs/swagger", "go.mod", "go.sum", "Dockerfile.lab4")])
+        "src", "docs/openapi", "docs/swagger", "go.mod", "go.sum", "Dockerfile.lab4")], exclude_allure=LAB6)
 
 
 def topology():
